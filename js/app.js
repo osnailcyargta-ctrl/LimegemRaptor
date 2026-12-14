@@ -9,8 +9,8 @@ import { playSfx, playTone } from "./sfx.js";
 const $ = (id) => document.getElementById(id);
 const REPO = "https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model";
 const MODEL_URLS = [
-  REPO + "/releases/download/v0.1.0/model_int8.onnx",
-  "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/model_int8.onnx",
+  REPO + "/releases/download/v0.1.0/model_kv_int8.onnx",
+  "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/model_kv_int8.onnx",
 ];
 const TOKENIZER_URLS = [
   REPO + "/releases/download/v0.1.0/tokenizer.json",
