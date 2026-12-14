@@ -22,7 +22,7 @@ export class ModelRunner {
 
     this.worker = new Worker("js/worker.js");
     this.statusCb({ stage: "model", msg: "creating inference sessions..." });
-    const done = new Promise((resolve, reject) => { this.pendingResolve = resolve; this.pendingReject = reject; });
+    this._handlers = new Set();
     this.worker.onmessage = (ev) => {
       const msg = ev.data;
       if (msg.type === "status") {
@@ -30,15 +30,18 @@ export class ModelRunner {
       } else if (msg.type === "loaded") {
         this.ready = true;
         this.statusCb({ stage: "model", msg: "model ready (int8 KV-cache graphs, WASM EP in worker)" });
-        if (this.pendingResolve) this.pendingResolve();
+        const r = this._loadResolve;
+        this._loadResolve = null;
+        if (r) r();
       } else if (msg.type === "error") {
-        this.statusCb({ stage: "model", msg: "error: " + msg.message });
-        if (this.pendingReject) this.pendingReject(new Error(msg.message));
-      } else if (msg.type === "tokens" && this.pending) {
-        const p = this.pending;
-        this.pending = null;
-        const text = this.tok.decode(msg.tokens).replace(/<eos>|<pad>/g, "").trim();
-        p.resolve(text);
+        if (!this.ready) {
+          this.statusCb({ stage: "model", msg: "error: " + msg.message });
+          const r = this._loadReject;
+          this._loadReject = null;
+          if (r) r(new Error(msg.message));
+        } else {
+          for (const h of this._handlers) h(ev);
+        }
       }
     };
     this.worker.postMessage({ type: "load", prefillUrl, decodeUrl, wasmPaths });
@@ -53,25 +56,24 @@ export class ModelRunner {
   }
 
   generate(ids, { maxNew = 230, temperature = 0.4, topK = 25, onToken } = {}) {
-    const genId = ++this.genId;
-    const handler = (ev) => {
-      const msg = ev.data;
-      if (msg.type === "progress" && onToken) {
-        // incremental preview is decoded on the fly via token count only
-        onToken("", "", false, msg.tokens, msg.elapsed);
-      } else if (msg.type === "tokens") {
-        this.worker.removeEventListener("message", handler);
-        const text = this.tok.decode(msg.tokens).replace(/<eos>|<pad>/g, "").trim();
-        if (onToken) onToken("", text, true, msg.tokens, msg.elapsed);
-        if (this.pending) { const p = this.pending; this.pending = null; p.resolve(text); }
-      } else if (msg.type === "error") {
-        this.worker.removeEventListener("message", handler);
-        if (this.pending) { const p = this.pending; this.pending = null; p.reject(new Error(msg.message)); }
-      }
-    };
-    this.worker.addEventListener("message", handler);
-    const promise = new Promise((resolve, reject) => { this.pending = { resolve, reject }; });
-    this.worker.postMessage({ type: "generate", ids, maxNew, temperature, topK });
-    return promise;
+    return new Promise((resolve, reject) => {
+      const handler = (ev) => {
+        const msg = ev.data;
+        if (msg.type === "progress" && onToken) {
+          onToken("", "", false, msg.tokens, msg.elapsed);
+        } else if (msg.type === "tokens") {
+          this._handlers.delete(handler);
+          const text = this.tok.decode(msg.tokens).replace(/<eos>|<pad>/g, "").trim();
+          if (onToken) onToken("", text, true, msg.tokens, msg.elapsed);
+          resolve(text);
+        } else if (msg.type === "error") {
+          this._handlers.delete(handler);
+          reject(new Error(msg.message));
+        }
+      };
+      this._handlers.add(handler);
+      this.worker.postMessage({ type: "generate", ids, maxNew, temperature, topK });
+    });
   }
+
 }
