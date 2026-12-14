@@ -1,0 +1,411 @@
+// LimegemRaptor - browser workspace orchestrator.
+// Autonomous loop: prompt -> Transformer (ONNX, WASM) -> LimeScript -> Rust VM -> playable game,
+// with parse/runtime error feedback, automatic correction attempts, screenshots and version history.
+
+import { ModelRunner } from "./ort-model.js";
+import { Renderer } from "./renderer.js";
+import { playSfx, playTone } from "./sfx.js";
+
+const $ = (id) => document.getElementById(id);
+const REPO = "https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model";
+const MODEL_URLS = [
+  REPO + "/releases/download/v0.1.0/model_int8.onnx",
+  "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/model_int8.onnx",
+];
+const TOKENIZER_URLS = [
+  REPO + "/releases/download/v0.1.0/tokenizer.json",
+  "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/tokenizer.json",
+];
+
+let ort_runner = null;
+let engine = null;      // LimeEngine (wasm)
+let renderer = null;
+let running = false;
+let lastState = null;
+let dims = { width: 800, height: 600, dimension: "2d" };
+let versions = [];
+let attempts = 0;
+let lastScreenshotAt = 0;
+let screenshots = [];
+let visionReport = "";
+let inputState = { keys: new Set(), pressed: new Set(), mouse: { x: 0, y: 0, down: false } };
+
+const KEYMAP = {
+  Space: "jump", ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down",
+  ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right",
+  Enter: "enter", KeyE: "e", KeyQ: "q", KeyB: "b", KeyI: "i", KeyU: "u", KeyF: "fire",
+  KeyQ2: "q_up",
+};
+
+async function firstReachable(urls) {
+  for (const u of urls) {
+    try {
+      const r = await fetch(u, { method: "HEAD" });
+      if (r.ok) return u;
+    } catch (e) { /* try next */ }
+  }
+  return urls[0];
+}
+
+async function init() {
+  renderer = new Renderer($("game-canvas"));
+  log("system", "LimegemRaptor workspace starting...");
+  initInput();
+
+  // wasm engine
+  log("system", "loading LimeScript WASM runtime (Rust)...");
+  const wasm = await import("./pkg/limescript_wasm.js");
+  await wasm.default();
+  engine = new wasm.LimeEngine(800, 600);
+  log("system", "LimeScript VM ready — " + wasm.version());
+  $("engine-status").textContent = "VM: ready";
+
+  // model
+  ort_runner = new ModelRunner((s) => {
+    log("model", s.msg);
+    $("model-status").textContent = s.msg;
+  });
+  $("model-status").textContent = "loading model...";
+  const modelUrl = await firstReachable(MODEL_URLS);
+  const tokUrl = await firstReachable(TOKENIZER_URLS);
+  log("model", "model artifact: " + modelUrl);
+  await ort_runner.load(modelUrl, tokUrl);
+
+  $("generate-btn").disabled = false;
+  $("gen-status").textContent = "idle — describe your game and press Generate";
+  renderVersions();
+  requestAnimationFrame(frame);
+}
+
+// ---------------- input ----------------
+
+function initInput() {
+  const canvas = $("game-canvas");
+  window.addEventListener("keydown", (e) => {
+    const name = KEYMAP[e.code];
+    if (name && !inputState.keys.has(name)) inputState.pressed.add(name);
+    if (name) { inputState.keys.add(name); e.preventDefault(); }
+    if (e.code === "ArrowUp") inputState.keys.add("q_up");
+    if (e.code === "ArrowDown") inputState.keys.add("q_down");
+  });
+  window.addEventListener("keyup", (e) => {
+    const name = KEYMAP[e.code];
+    if (name) inputState.keys.delete(name);
+    if (e.code === "ArrowUp") inputState.keys.delete("q_up");
+    if (e.code === "ArrowDown") inputState.keys.delete("q_down");
+  });
+  canvas.addEventListener("mousemove", (e) => {
+    const r = canvas.getBoundingClientRect();
+    inputState.mouse.x = (e.clientX - r.left) / r.width * dims.width;
+    inputState.mouse.y = (e.clientY - r.top) / r.height * dims.height;
+  });
+  canvas.addEventListener("mousedown", () => { inputState.mouse.down = true; });
+  window.addEventListener("mouseup", () => { inputState.mouse.down = false; });
+}
+
+function axes() {
+  let x = 0, y = 0;
+  if (inputState.keys.has("right") || inputState.keys.has("d")) x += 1;
+  if (inputState.keys.has("left")) x -= 1;
+  if (inputState.keys.has("down")) y += 1;
+  if (inputState.keys.has("up")) y -= 1;
+  return [x, y];
+}
+
+// ---------------- game loop ----------------
+
+let lastT = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(50, t - lastT);
+  lastT = t;
+  if (!engine || !lastState || !lastState.parse_ok) return;
+  if (running) {
+    const input = {
+      axes: axes(),
+      pressed: [...inputState.pressed],
+      down: [...inputState.keys],
+      mouse: { x: inputState.mouse.x, y: inputState.mouse.y, down: inputState.mouse.down },
+    };
+    const stateJson = engine.tick(dt, JSON.stringify(input));
+    const st = JSON.parse(stateJson);
+    // queue input events
+    for (const k of inputState.pressed) engine.press_key(k);
+    inputState.pressed.clear();
+    lastState = st;
+    for (const s of st.sfx || []) playSfx(s.name, s.vol);
+    for (const tone of st.tones || []) playTone(tone.freq, tone.dur, tone.kind);
+    renderer.draw(st, dims);
+    updateDebugPanel(st);
+    maybeScreenshot(st);
+  }
+}
+
+function updateDebugPanel(st) {
+  $("stat-entities").textContent = st.entity_count;
+  $("stat-spawned").textContent = st.spawned;
+  $("stat-despawned").textContent = st.despawned;
+  $("stat-time").textContent = st.time.toFixed(1) + "s";
+  const errEl = $("runtime-errors");
+  const errs = (st.errors || []).filter(e => e.startsWith("runtime error"));
+  errEl.textContent = errs.length ? errs.slice(-3).join("\n") : "(none)";
+  errEl.className = errs.length ? "errors bad" : "errors";
+}
+
+function maybeScreenshot(st) {
+  const now = performance.now();
+  if (now - lastScreenshotAt > 3000 && st.entity_count > 0) {
+    lastScreenshotAt = now;
+    captureScreenshot();
+  }
+}
+
+function captureScreenshot() {
+  const url = $("game-canvas").toDataURL("image/png");
+  screenshots.unshift(url);
+  if (screenshots.length > 8) screenshots.pop();
+  renderScreenshots();
+  visionReport = analyzeFrame(url);
+}
+
+// Lightweight visual analysis (heuristic vision module).
+// Computes luminance variance + palette stats as a textual report the AI can use.
+function analyzeFrame(dataUrl) {
+  const img = new Image();
+  img.src = dataUrl;
+  // canvas pixel stats synchronously from the live canvas instead
+  const c = $("game-canvas");
+  const g = c.getContext("2d");
+  try {
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let sum = 0, sum2 = 0, n = 0;
+    const palette = {};
+    for (let i = 0; i < d.length; i += 64) {
+      const lum = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) | 0;
+      sum += lum; sum2 += lum * lum; n++;
+      const key = (d[i] >> 5) + "," + (d[i + 1] >> 5) + "," + (d[i + 2] >> 5);
+      palette[key] = (palette[key] || 0) + 1;
+    }
+    const mean = sum / Math.max(1, n);
+    const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    const top = Object.entries(palette).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([k, v]) => "rgb(" + k + ")x" + v).join(" ");
+    return `frame stats: mean-luminance=${mean.toFixed(1)} contrast-std=${std.toFixed(1)} dominant=${top} entities=${lastState ? lastState.entity_count : 0}`;
+  } catch (e) {
+    return "frame stats unavailable";
+  }
+}
+
+function renderScreenshots() {
+  const el = $("screenshots");
+  el.innerHTML = "";
+  screenshots.forEach((url, i) => {
+    const img = document.createElement("img");
+    img.src = url;
+    img.className = "shot";
+    img.title = "screenshot " + (screenshots.length - i);
+    el.appendChild(img);
+  });
+}
+
+// ---------------- generation + autonomous debugging ----------------
+
+function setStage(txt) { $("dev-stage").textContent = txt; }
+
+async function generateFlow(prompt, attempt = 0, fixContext = null) {
+  attempts = attempt;
+  setStage(attempt === 0 ? "1/5 understanding prompt" : `fix attempt ${attempt}: analyzing error`);
+  $("gen-status").textContent = "generating LimeScript...";
+  $("ai-status").classList.add("busy");
+
+  let ids;
+  if (fixContext) {
+    ids = ort_runner.buildFixIds(fixContext.err, fixContext.code);
+    log("ai", "repairing program — error context: " + fixContext.err);
+  } else {
+    ids = ort_runner.buildPromptIds(prompt + (visionReport && attempt === 0 ? "" : ""));
+    log("ai", "encoding prompt (" + ids.length + " tokens)");
+  }
+  setStage("2/5 transformer inference");
+  let acc = "";
+  const t0 = performance.now();
+  const code = await ort_runner.generate(ids, {
+    maxNew: fixContext ? 340 : 320,
+    temperature: 0.55,
+    topK: 30,
+    onToken: (_p, full, done) => {
+      if (done) return;
+      acc = full;
+      const toks = ids.length + acc.length / 4;
+      $("gen-status").textContent =
+        `generating... ${Math.round(performance.now() - t0)}ms — ${acc.split("\n").length} lines`;
+    },
+  });
+  log("ai", "generated " + code.split("\n").length + " lines of LimeScript in " +
+    Math.round(performance.now() - t0) + "ms");
+  $("code-view").textContent = code;
+
+  setStage("3/5 LimeScript parsing (Rust)");
+  const loadRes = JSON.parse(engine.load_script(code));
+  if (!loadRes.ok || (loadRes.errors && loadRes.errors.length)) {
+    const errs = (loadRes.errors || []).map(e => `Parse error: ${e.message} (line ${e.line})`);
+    log("parse", errs.join(" | "));
+    if (attempt < 2) {
+      return generateFlow(prompt, attempt + 1, { err: errs[0], code });
+    }
+    setStage("failed after repair attempts");
+    $("ai-status").classList.remove("busy");
+    $("gen-status").textContent = "parse failed after " + attempt + " repair attempts";
+    return;
+  }
+  const cfg = loadRes.config || {};
+  dims = { width: cfg.width || 800, height: cfg.height || 600, dimension: cfg.dimension || "2d" };
+  resizeCanvas();
+  log("parse", "parsed OK — game \"" + (cfg.title || "untitled") + "\" (" + dims.dimension + " " + dims.width + "x" + dims.height + ")");
+
+  setStage("4/5 executing in engine (WASM)");
+  engine.start();
+  running = true;
+  lastState = JSON.parse(engine.state());
+  $("restart-btn").disabled = false;
+  $("pause-btn").disabled = false;
+  $("export-btn").disabled = false;
+  $("screenshot-btn").disabled = false;
+
+  addVersion(prompt, code, "running");
+  setStage("5/5 live — observing game");
+  $("ai-status").classList.remove("busy");
+  $("gen-status").textContent = "game running — AI observes screenshots + runtime errors";
+  // background observer: if runtime errors accumulate, attempt an automatic repair
+  observeAndRepair(prompt);
+}
+
+let repairTimer = null;
+function observeAndRepair(prompt) {
+  clearTimeout(repairTimer);
+  repairTimer = setTimeout(async () => {
+    if (!running) return;
+    const errs = (lastState && lastState.errors || []).filter(e => e.startsWith("runtime error"));
+    if (errs.length >= 3 && attempts < 2) {
+      log("ai", "observed " + errs.length + " runtime errors — attempting autonomous repair");
+      running = false;
+      const currentCode = $("code-view").textContent;
+      await generateFlow(prompt, attempts + 1, { err: errs[0], code: currentCode });
+    } else {
+      observeAndRepair(prompt);
+    }
+  }, 6000);
+}
+
+function resizeCanvas() {
+  const c = $("game-canvas");
+  c.width = Math.min(800, dims.width);
+  c.height = Math.round(c.width * dims.height / dims.width);
+}
+
+// ---------------- versions ----------------
+
+function addVersion(prompt, code, status) {
+  versions.unshift({
+    prompt, code, status,
+    time: new Date().toLocaleTimeString(),
+    screenshot: screenshots[0] || null,
+  });
+  if (versions.length > 30) versions.pop();
+  try {
+    localStorage.setItem("limegem_versions", JSON.stringify(versions.slice(0, 10)));
+  } catch (e) { /* storage full */ }
+  renderVersions();
+}
+
+function renderVersions() {
+  try {
+    const saved = localStorage.getItem("limegem_versions");
+    if (saved && versions.length === 0) versions = JSON.parse(saved);
+  } catch (e) { /* ignore */ }
+  const el = $("versions");
+  el.innerHTML = "";
+  versions.forEach((v, i) => {
+    const div = document.createElement("div");
+    div.className = "version";
+    div.innerHTML = `<b>#${versions.length - i}</b> <span class="t">${v.time}</span> <span class="s">${v.status}</span><div class="p">${escapeHtml(v.prompt.slice(0, 80))}...</div>`;
+    const btn = document.createElement("button");
+    btn.textContent = "load";
+    btn.onclick = () => { $("code-view").textContent = v.code; loadCustom(v.code); };
+    div.appendChild(btn);
+    el.appendChild(div);
+  });
+}
+
+function loadCustom(code) {
+  const res = JSON.parse(engine.load_script(code));
+  if (res.ok) {
+    const cfg = res.config || {};
+    dims = { width: cfg.width || 800, height: cfg.height || 600, dimension: cfg.dimension || "2d" };
+    resizeCanvas();
+    engine.start();
+    running = true;
+    lastState = JSON.parse(engine.state());
+    log("system", "loaded version from history");
+  } else {
+    log("parse", "history version failed to parse: " + (res.message || ""));
+  }
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
+
+// ---------------- logging ----------------
+
+function log(channel, msg) {
+  const el = $("activity");
+  const line = document.createElement("div");
+  line.className = "line " + channel;
+  line.textContent = `[${channel}] ${msg}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+  if (el.childNodes.length > 300) el.removeChild(el.firstChild);
+}
+
+// ---------------- controls ----------------
+
+window.addEventListener("DOMContentLoaded", () => {
+  $("generate-btn").addEventListener("click", () => {
+    const prompt = $("prompt").value.trim();
+    if (!prompt || !ort_runner || !ort_runner.ready) return;
+    screenshots = [];
+    visionReport = "";
+    $("activity").innerHTML = "";
+    generateFlow(prompt, 0, null);
+  });
+  $("restart-btn").addEventListener("click", () => {
+    if (engine) { engine.restart(); lastState = JSON.parse(engine.state()); log("system", "game restarted"); }
+  });
+  $("pause-btn").addEventListener("click", () => {
+    running = !running;
+    $("pause-btn").textContent = running ? "Pause" : "Resume";
+    log("system", running ? "resumed" : "paused");
+  });
+  $("screenshot-btn").addEventListener("click", captureScreenshot);
+  $("export-btn").addEventListener("click", () => {
+    const blob = new Blob([$("code-view").textContent], { type: "text/plain" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "game.lime";
+    a.click();
+    const manifest = JSON.stringify({ prompt: $("prompt").value, dims, vision: visionReport, versions: versions.length }, null, 2);
+    const b2 = new Blob([manifest], { type: "application/json" });
+    const a2 = document.createElement("a");
+    a2.href = URL.createObjectURL(b2);
+    a2.download = "manifest.json";
+    a2.click();
+    if (screenshots[0]) {
+      const a3 = document.createElement("a");
+      a3.href = screenshots[0];
+      a3.download = "screenshot.png";
+      a3.click();
+    }
+  });
+  init();
+});
