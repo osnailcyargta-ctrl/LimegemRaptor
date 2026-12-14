@@ -9,7 +9,7 @@ export const limeengine_restart: (a: number) => void;
 export const limeengine_start: (a: number) => void;
 export const limeengine_state: (a: number) => [number, number];
 export const limeengine_tick: (a: number, b: number, c: number, d: number) => [number, number];
-export const limeengine_version: () => [number, number];
+export const version: () => [number, number];
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

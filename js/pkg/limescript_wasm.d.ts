@@ -24,8 +24,9 @@ export class LimeEngine {
      * Returns the full game state as JSON.
      */
     tick(dt_ms: number, input_json: string): string;
-    static version(): string;
 }
+
+export function version(): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -39,7 +40,7 @@ export interface InitOutput {
     readonly limeengine_start: (a: number) => void;
     readonly limeengine_state: (a: number) => [number, number];
     readonly limeengine_tick: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly limeengine_version: () => [number, number];
+    readonly version: () => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

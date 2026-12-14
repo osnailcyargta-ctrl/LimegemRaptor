@@ -9,7 +9,7 @@ export class ModelRunner {
     this.session = null;
     this.tok = null;
     this.ready = false;
-    this.maxSeq = 512;
+    this.maxSeq = 320;
   }
 
   async load(modelUrl, tokenizerUrl) {

@@ -230,9 +230,9 @@ async function generateFlow(prompt, attempt = 0, fixContext = null) {
   let acc = "";
   const t0 = performance.now();
   const code = await ort_runner.generate(ids, {
-    maxNew: fixContext ? 340 : 320,
-    temperature: 0.55,
-    topK: 30,
+    maxNew: 230,
+    temperature: 0.4,
+    topK: 25,
     onToken: (_p, full, done) => {
       if (done) return;
       acc = full;
