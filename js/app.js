@@ -54,8 +54,9 @@ async function init() {
 
   // wasm engine
   log("system", "loading LimeScript WASM runtime (Rust)...");
-  const wasm = await import("./pkg/limescript_wasm.js");
-  await wasm.default();
+  const bust = "?v=" + Date.now();
+  const wasm = await import("./pkg/limescript_wasm.js" + bust);
+  await wasm.default(new URL("./pkg/limescript_wasm_bg.wasm" + bust, import.meta.url).href);
   engine = new wasm.LimeEngine(800, 600);
   log("system", "LimeScript VM ready — " + wasm.version());
   $("engine-status").textContent = "VM: ready";
