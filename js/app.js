@@ -9,12 +9,12 @@ import { playSfx, playTone } from "./sfx.js";
 const $ = (id) => document.getElementById(id);
 const REPO = "https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model";
 const MODEL_URLS = [
-  REPO + "/releases/download/v0.1.0/model_kv_int8.onnx",
   "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/model_kv_int8.onnx",
+  REPO + "/releases/download/v0.1.0/model_kv_int8.onnx",
 ];
 const TOKENIZER_URLS = [
-  REPO + "/releases/download/v0.1.0/tokenizer.json",
   "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/tokenizer.json",
+  REPO + "/releases/download/v0.1.0/tokenizer.json",
 ];
 
 let ort_runner = null;
@@ -40,8 +40,8 @@ const KEYMAP = {
 async function firstReachable(urls) {
   for (const u of urls) {
     try {
-      const r = await fetch(u, { method: "HEAD" });
-      if (r.ok) return u;
+      const r = await fetch(u, { headers: { Range: "bytes=0-16" } });
+      if (r.ok) { try { r.body && r.body.cancel && r.body.cancel(); } catch (e) {} return u; }
     } catch (e) { /* try next */ }
   }
   return urls[0];
