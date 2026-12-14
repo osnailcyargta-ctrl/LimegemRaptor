@@ -8,6 +8,9 @@ import { playSfx, playTone } from "./sfx.js";
 
 const $ = (id) => document.getElementById(id);
 const REPO = "https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model";
+const PREFILL_URL = "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/model_prefill_int8.onnx";
+const DECODE_URL = "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/model_decode_int8.onnx";
+const WASM_PATHS = "/LimegemRaptor/vendor/";
 const MODEL_URLS = [
   "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/model_kv_int8.onnx",
   REPO + "/releases/download/v0.1.0/model_kv_int8.onnx",
@@ -70,7 +73,7 @@ async function init() {
   const modelUrl = await firstReachable(MODEL_URLS);
   const tokUrl = await firstReachable(TOKENIZER_URLS);
   log("model", "model artifact: " + modelUrl);
-  await ort_runner.load(modelUrl, tokUrl);
+  await ort_runner.load(PREFILL_URL, DECODE_URL, tokUrl, WASM_PATHS);
 
   $("generate-btn").disabled = false;
   $("gen-status").textContent = "idle — describe your game and press Generate";
@@ -234,12 +237,14 @@ async function generateFlow(prompt, attempt = 0, fixContext = null) {
     maxNew: 230,
     temperature: 0.4,
     topK: 25,
-    onToken: (_p, full, done) => {
+    onToken: (_p, full, done, ntok, elapsed) => {
+      if (!done && ntok) {
+        $("gen-status").textContent = `generating... ${ntok} tokens in ${elapsed}ms`;
+        return;
+      }
       if (done) return;
       acc = full;
-      const toks = ids.length + acc.length / 4;
-      $("gen-status").textContent =
-        `generating... ${Math.round(performance.now() - t0)}ms — ${acc.split("\n").length} lines`;
+      $("gen-status").textContent = "generating... " + acc.split("\n").length + " lines";
     },
   });
   log("ai", "generated " + code.split("\n").length + " lines of LimeScript in " +
