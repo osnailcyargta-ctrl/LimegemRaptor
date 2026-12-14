@@ -1,0 +1,86 @@
+game "Cosmic Vale" {
+    dimension: "2d"
+    width: 800
+    height: 600
+    background: "#12122a"
+}
+entity Bat {
+    sprite: "paddle"
+    size_x: 14
+    size_y: 70
+    speed: 422
+}
+entity Ball {
+    sprite: "ball"
+    size: 16
+    body {
+        velocity_x: 0
+        velocity_y: 0
+        on_ground: False
+        gravity: False
+    }
+}
+let score_left = 0
+let score_right = 0
+
+on start {
+    spawn Bat at (30, 300)
+    let r = spawn Bat at (770, 300)
+    let b = spawn Ball at (400, 300)
+    reset_ball()
+}
+
+fn reset_ball() {
+    let b = first("Ball")
+    if b == nil {
+        return
+    }
+    b.x = 400
+    b.y = 300
+    let dir = 1
+    if random.chance(0.5) {
+        dir = -1
+    }
+    b.body.velocity_x = dir * 320
+    b.body.velocity_y = random.float(-240, 240)
+}
+
+on update(dt) {
+    let p = first("Bat")
+    let q = all("Bat")[1]
+    let b = first("Ball")
+    if b == nil {
+        return
+    }
+    p.body.velocity_y = input.axis_y() * p.speed
+    if input.down("q_up") {
+        q.body.velocity_y = -p.speed
+    }
+    if input.down("q_down") {
+        q.body.velocity_y = p.speed
+    }
+    if b.x < 12 {
+        score_right += 1
+        sfx.play("score")
+        reset_ball()
+    }
+    if b.x > 788 {
+        score_left += 1
+        sfx.play("score")
+        reset_ball()
+    }
+    if b.y < 10 or b.y > 590 {
+        b.body.velocity_y = -b.body.velocity_y
+    }
+    ui.text("hud", str(score_left) + " : " + str(score_right))
+    if score_left >= 7 or score_right >= 7 {
+        ui.message("Match over. Restarting.")
+        scene.restart()
+    }
+}
+
+on collide(Ball, Bat) {
+    b.body.velocity_x = -b.body.velocity_x
+    b.body.velocity_y = b.body.velocity_y + random.float(-60, 60)
+    sfx.play("bounce")
+}

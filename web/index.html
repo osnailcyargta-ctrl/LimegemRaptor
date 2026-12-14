@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LimegemRaptor — Autonomous AI Game Development</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="vendor/ort.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">LimegemRaptor</span>
+    <span class="sub">autonomous AI game development platform</span>
+  </div>
+  <div class="statusbar">
+    <span id="engine-status" class="chip">VM: loading</span>
+    <span id="model-status" class="chip">model: loading</span>
+    <span id="dev-stage" class="chip stage">stage: —</span>
+  </div>
+</header>
+
+<main>
+  <section class="panel left">
+    <h2>Prompt</h2>
+    <textarea id="prompt" rows="7" placeholder="Describe the game you want. Examples:
+Create a 2D platformer with coins, patrolling enemies and a goal flag.
+Build an idle clicker with upgrade purchases and auto-save.
+Make a survival game with hunger, day/night cycles and wolves at night.
+Create a 3D arena battle with elevation and health pickups."></textarea>
+    <div class="row">
+      <button id="generate-btn" disabled>Generate</button>
+      <span id="gen-status" class="muted">loading model...</span>
+    </div>
+    <h2>Generated LimeScript</h2>
+    <pre id="code-view" class="code">// generated code appears here</pre>
+    <div class="row">
+      <button id="restart-btn" disabled>Restart</button>
+      <button id="pause-btn" disabled>Pause</button>
+      <button id="screenshot-btn" disabled>Screenshot</button>
+      <button id="export-btn" disabled>Export .lime</button>
+    </div>
+  </section>
+
+  <section class="panel center">
+    <h2>Live preview</h2>
+    <div class="canvas-wrap">
+      <canvas id="game-canvas" width="800" height="600"></canvas>
+    </div>
+    <div class="stats">
+      <span>entities <b id="stat-entities">0</b></span>
+      <span>spawned <b id="stat-spawned">0</b></span>
+      <span>despawned <b id="stat-despawned">0</b></span>
+      <span>time <b id="stat-time">0.0s</b></span>
+    </div>
+    <h2>Screenshots (AI vision feed)</h2>
+    <div id="screenshots" class="shots"><span class="muted">captured frames appear here — the AI analyzes them each cycle</span></div>
+    <h2>Runtime errors</h2>
+    <pre id="runtime-errors" class="errors">(none)</pre>
+    <p class="note">Presentation runs on a 2D canvas fed by the Rust VM state. All game logic —
+    parsing, events, physics, collisions, timers — executes inside the LimeScript WASM runtime.</p>
+  </section>
+
+  <section class="panel right">
+    <h2>AI activity</h2>
+    <div id="ai-status" class="ai-badge">standby</div>
+    <div id="activity" class="activity"></div>
+    <h2>Debug log</h2>
+    <div class="debuglog muted">VM logs stream into AI activity; runtime errors appear under the preview.</div>
+    <h2>Version history</h2>
+    <div id="versions" class="versions"></div>
+    <h2>Architecture</h2>
+    <div class="arch muted">
+      prompt → Transformer 20.8M (ONNX int8, in-browser) → LimeScript →
+      Rust lexer/parser → Rust interpreter → WASM engine host → canvas renderer.<br><br>
+      Repo A: <a href="https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model">LimegemRaptor-Model</a><br>
+      Repo B: this app (GitHub Pages).
+    </div>
+  </section>
+</main>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

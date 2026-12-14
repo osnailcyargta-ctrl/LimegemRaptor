@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/limescript-core",
+    "crates/limescript-host",
+    "crates/limescript-wasm",
+    "crates/limescript-engine",
+    "crates/engine-native",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"

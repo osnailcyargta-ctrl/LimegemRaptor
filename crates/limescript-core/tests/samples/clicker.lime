@@ -1,0 +1,91 @@
+game "Rusty Vale" {
+    dimension: "2d"
+    width: 800
+    height: 600
+    background: "#14161c"
+}
+entity Spark {
+    sprite: "spark"
+    size: 12
+}
+entity RainDrop {
+    sprite: "rain"
+    size: 6
+    body {
+        velocity_x: 0
+        velocity_y: 320
+        on_ground: False
+        gravity: False
+    }
+}
+
+let gems = 0
+let per_click = 1
+let per_sec = 0
+let clicks = 0
+
+on start {
+    ui.text("bank", "gems: 0")
+    ui.text("rates", "+1 per click, +0 per second")
+    ui.message("Click anywhere to gather!")
+    let best = storage.get("best_gems")
+    if best != nil {
+        ui.text("best", "Best save: " + str(best))
+    }
+}
+
+on input("mouse") {
+    gems += per_click
+    clicks += 1
+    if random.chance(0.12) {
+        spawn Spark at (input.mouse_x(), input.mouse_y())
+    }
+    sfx.tone(440 + clicks % 5 * 40, 0.05, "square")
+}
+
+on every(1.0) {
+    gems += per_sec
+}
+
+on input("u") {
+    if gems >= 15 * per_click {
+        gems -= 15 * per_click
+        per_click += 1
+        sfx.play("upgrade")
+    }
+}
+
+on input("i") {
+    if gems >= 40 * (per_sec + 1) {
+        gems -= 40 * (per_sec + 1)
+        per_sec += 1
+        sfx.play("upgrade")
+    }
+}
+
+on update(dt) {
+    ui.text("bank", "gems: " + str(gems))
+    ui.text("rates", "+" + str(per_click) + " per click, +" + str(per_sec) + " per second")
+    for s in all("Spark") {
+        s.y += 40 * dt
+        if s.y > 620 {
+            s.despawn()
+        }
+    }
+for r in all("RainDrop") {
+    if r.y > 620 {
+        r.despawn()
+    }
+}
+
+}
+
+on every(10.0) {
+    storage.set("best_gems", gems)
+}
+on every(0.18) {
+    for i in 0..3 {
+        let r = spawn RainDrop at (random.int(0, 800), -10)
+        r.body.velocity_y = 300 + random.float(0, 120)
+    }
+}

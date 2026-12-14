@@ -1,0 +1,83 @@
+game "Emerald Realms" {
+    dimension: "2d"
+    width: 800
+    height: 600
+    background: "#0f1a14"
+}
+entity Car {
+    sprite: "car"
+    size: 30
+    accel: 552
+    max_speed: 373
+    turn_rate: 2.6
+    transform {
+        x: 120
+        y: 300
+    }
+    body {
+        velocity_x: 0
+        velocity_y: 0
+        on_ground: False
+        gravity: False
+    }
+}
+entity Barrel {
+    sprite: "obstacle"
+    size: 18
+}
+entity FinishGate {
+    sprite: "gate"
+    size: 44
+}
+let speed = 0.0
+let race_time = 0.0
+let laps = 0
+
+on start {
+    let c = spawn Car at (120, 300)
+    c.angle = 0
+    camera.follow(c)
+    for i in 0..9 {
+        spawn Barrel at (random.int(220, 700), random.int(60, 540))
+    }
+    spawn FinishGate at (760, 300)
+}
+
+on update(dt) {
+    let c = first("Car")
+    if c == nil {
+        return
+    }
+    if input.down("up") {
+        speed += c.accel * dt
+    }
+    if input.down("down") {
+        speed -= c.accel * 0.7 * dt
+    }
+    if speed > c.max_speed {
+        speed = c.max_speed
+    }
+    if speed < -80 {
+        speed = -80
+    }
+    speed -= speed * 0.4 * dt
+    c.angle += input.axis_x() * c.turn_rate * dt
+    c.body.velocity_x = math.cos(c.angle) * speed
+    c.body.velocity_y = math.sin(c.angle) * speed
+    race_time += dt
+    ui.text("hud", "Speed " + str(int(speed)) + "  Time " + str(int(race_time)) + "s")
+}
+
+on collide(Car, Barrel) {
+    speed *= 0.35
+    sfx.play("hit")
+}
+
+on collide(Car, FinishGate) {
+    laps += 1
+    ui.message("Lap " + str(laps) + " done in " + str(int(race_time)) + "s")
+    race_time = 0.0
+    a.x = 120
+    a.y = 300
+    a.angle = 0
+}

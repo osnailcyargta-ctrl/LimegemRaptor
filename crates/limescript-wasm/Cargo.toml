@@ -1,0 +1,15 @@
+[package]
+name = "limescript-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WASM binding for the LimeScript engine host (browser runtime)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+limescript-core = { path = "../limescript-core" }
+limescript-host = { path = "../limescript-host" }
+wasm-bindgen = "0.2"
+serde_json = "1"

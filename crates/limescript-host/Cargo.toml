@@ -1,0 +1,10 @@
+[package]
+name = "limescript-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Reference engine host for LimeScript: physics, collisions, timers, input, state export"
+
+[dependencies]
+limescript-core = { path = "../limescript-core" }
+serde_json = "1"

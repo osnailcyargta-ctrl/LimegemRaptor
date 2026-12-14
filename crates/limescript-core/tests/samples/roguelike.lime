@@ -1,0 +1,120 @@
+game "Shadow Horizon" {
+    dimension: "2d"
+    width: 800
+    height: 600
+    background: "#1a1220"
+}
+entity Ninja {
+    sprite: "hero"
+    size: 34
+    speed: 150
+    health: 12
+    transform {
+        x: 75
+        y: 75
+    }
+    body {
+        velocity_x: 0
+        velocity_y: 0
+        on_ground: False
+        gravity: False
+    }
+}
+entity Wall {
+    sprite: "wall"
+    size: 50
+}
+entity Floor {
+    sprite: "floor"
+    size: 50
+}
+entity Stalker {
+    sprite: "foe"
+    size: 30
+    speed: 79
+    damage: 2
+}
+entity Gold {
+    sprite: "gold"
+    size: 18
+    value: 20
+}
+entity Stairs {
+    sprite: "stairs"
+    size: 40
+}
+let gold = 0
+let depth = 1
+let step_cd = 0.0
+
+fn gen_floor() {
+    for gy in 0..11 {
+        for gx in 0..15 {
+            if random.chance(0.8) {
+                spawn Floor at (gx * 50 + 25, gy * 50 + 25)
+            }
+        }
+    }
+    for i in 0..7 {
+        let e = spawn Stalker at (random.int(1, 13) * 50 + 25, random.int(1, 9) * 50 + 25)
+        e.dir = 1
+    }
+    for i in 0..9 {
+        spawn Gold at (random.int(1, 13) * 50 + 25, random.int(1, 9) * 50 + 25)
+    }
+    spawn Stairs at (14 * 50 + 25, 10 * 50 + 25)
+}
+
+on start {
+    scene.background("#0d1b2a")
+    let h = spawn Ninja at (75, 75)
+    camera.follow(h)
+    gen_floor()
+    ui.text("hud", "Depth 1")
+}
+
+on update(dt) {
+    let h = first("Ninja")
+    if h == nil {
+        return
+    }
+    step_cd -= dt
+    if step_cd <= 0 and (input.axis_x() != 0 or input.axis_y() != 0) {
+        h.x += input.axis_x() * 50
+        h.y += input.axis_y() * 50
+        if blocked(h.x, h.y, "Wall") {
+            h.x -= input.axis_x() * 50
+            h.y -= input.axis_y() * 50
+        }
+        step_cd = 0.16
+        for e in all("Stalker") {
+            e.x += e.dir * 50
+            if blocked(e.x, e.y, "Wall") {
+                e.dir = -e.dir
+                e.x += e.dir * 100
+            }
+        }
+    }
+}
+
+on collide(Ninja, Stalker) {
+    a.health -= b.damage
+    sfx.play("hurt")
+    if a.health <= 0 {
+        ui.message("Slain at depth " + str(depth))
+        scene.restart()
+    }
+}
+
+on collide(Ninja, Gold) {
+    gold += b.value
+    b.despawn()
+    sfx.play("pickup")
+    ui.text("hud", "Depth " + str(depth) + "  Gold " + str(gold))
+}
+
+on collide(Ninja, Stairs) {
+    depth += 1
+    ui.message("Descending to depth " + str(depth))
+    scene.restart()
+}

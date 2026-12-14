@@ -1,0 +1,137 @@
+game "Cosmic Realms" {
+    dimension: "2d"
+    width: 800
+    height: 600
+    background: "#1a1220"
+}
+entity Pilot {
+    sprite: "hero"
+    size: 24
+    speed: 184
+    health: 100
+    hunger: 100
+    transform {
+        x: 400
+        y: 300
+    }
+    body {
+        velocity_x: 0
+        velocity_y: 0
+        on_ground: False
+        gravity: False
+    }
+}
+entity Ration {
+    sprite: "food"
+    size: 16
+    food_value: 15
+}
+entity Wolf {
+    sprite: "beast"
+    uses: [hostile]
+    size: 26
+    speed: 106
+    damage: 29
+}
+component hostile {
+    aggressive: True
+}
+let day_count = 1
+let is_night = false
+let clock = 0.0
+let gold = 40
+
+
+on start {
+    let h = spawn Pilot at (400, 300)
+    camera.follow(h)
+    for i in 0..5 {
+        spawn Ration at (random.int(60, 740), random.int(60, 540))
+    }
+    ui.text("day", "Day 1")
+}
+
+on every(1.0) {
+    clock += 1.0
+    let h = first("Pilot")
+    if h == nil {
+        return
+    }
+    h.hunger -= 1.2
+    if h.hunger <= 0 {
+        h.health -= 2
+    }
+    if clock >= 35.0 {
+        clock = 0.0
+        is_night = not is_night
+        if is_night {
+            day_count += 1
+            scene.background("#0a0a14")
+            for i in 0..3 {
+                spawn Wolf at (random.int(40, 760), random.int(40, 560))
+            }
+            ui.message("Night falls. Beware.")
+        } else {
+            scene.background("#1a1220")
+            for i in 0..3 {
+                spawn Ration at (random.int(60, 740), random.int(60, 540))
+            }
+            ui.message("A new day begins.")
+        }
+    }
+    ui.text("day", "Day " + str(day_count))
+    ui.bar("hunger", h.hunger / 100, "#e0b060")
+    ui.bar("hp", h.health / 100, "#e06060")
+}
+
+on update(dt) {
+    let h = first("Pilot")
+    if h == nil {
+        return
+    }
+    let mvx = input.axis_x() * h.speed
+    h.body.velocity_x = mvx
+    let mvy = input.axis_y() * h.speed
+    h.body.velocity_y = mvy
+    if h.x < 16 {
+        h.x = 16
+    }
+    if h.x > 784 {
+        h.x = 784
+    }
+    if h.y < 16 {
+        h.y = 16
+    }
+    if h.y > 584 {
+        h.y = 584
+    }
+ui.text("shop", "Gold " + str(gold) + "  [b] buy kit 25g")
+
+}
+
+on collide(Pilot, Ration) {
+    a.hunger += b.food_value
+    if a.hunger > 100 {
+        a.hunger = 100
+    }
+    b.despawn()
+    sfx.play("eat")
+}
+
+on collide(Pilot, hostile) {
+    a.health -= b.damage
+    sfx.play("hurt")
+    if a.health <= 0 {
+        ui.message("You survived " + str(day_count) + " days.")
+        scene.restart()
+    }
+}
+on input("b") {
+    if gold >= 25 {
+        gold -= 25
+        ui.message("Bought a repair kit")
+        sfx.play("pickup")
+    } else {
+        ui.message("Not enough gold")
+    }
+}

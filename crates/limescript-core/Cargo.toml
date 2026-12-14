@@ -1,0 +1,12 @@
+[package]
+name = "limescript-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "LimeScript language: lexer, parser, AST, interpreter runtime"
+
+[dependencies]
+
+[dev-dependencies]
+limescript-host = { path = "../limescript-host" }
+serde_json = "1"

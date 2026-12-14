@@ -1,0 +1,108 @@
+game "Rusty Arena" {
+    dimension: "2d"
+    width: 800
+    height: 600
+    background: "#1c1022"
+}
+entity Cannon {
+    sprite: "tower"
+    size: 36
+    cost: 60
+    range: 130
+    cooldown: 0.8
+    transform {
+        x: 0
+        y: 0
+    }
+}
+entity Creep {
+    sprite: "foe"
+    size: 24
+    hp: 30
+    speed: 76
+    bounty: 14
+    body {
+        velocity_x: 0
+        velocity_y: 0
+        on_ground: False
+        gravity: False
+    }
+}
+entity Shot {
+    sprite: "shot"
+    size: 8
+    damage: 20
+}
+let money = 150
+let wave = 0
+let lives = 10
+
+on start {
+    ui.text("hud", "Gold " + str(money))
+    ui.message("Click the field to build. Press space for nothing else.")
+}
+
+on input("mouse") {
+    if money >= 60 {
+        money -= 60
+        let t = spawn Cannon at (input.mouse_x(), input.mouse_y())
+        t.cd_left = 0.0
+        sfx.play("build")
+    } else {
+        ui.message("Not enough gold")
+    }
+}
+
+on update(dt) {
+    for t in all("Cannon") {
+        t.cd_left -= dt
+        if t.cd_left <= 0 {
+            let target = nearest("Creep", t.x, t.y)
+            if target != nil {
+                spawn Shot at (t.x, t.y)
+                t.cd_left = t.cooldown
+            }
+        }
+    }
+    for s in all("Shot") {
+        let target = nearest("Creep", s.x, s.y)
+        if target == nil {
+            s.despawn()
+        } else {
+            let dx = target.x - s.x
+            let dy = target.y - s.y
+            let dd = math.sqrt(dx * dx + dy * dy) + 0.001
+            s.body.velocity_x = dx / dd * 380
+            s.body.velocity_y = dy / dd * 380
+            if dd < 26 {
+                target.hp -= 15
+                s.despawn()
+                if target.hp <= 0 {
+                    money += target.bounty
+                    target.despawn()
+                    sfx.play("boom")
+                }
+            }
+        }
+    }
+    for e in all("Creep") {
+        e.body.velocity_x = e.speed
+        if e.x > 810 {
+            lives -= 1
+            e.despawn()
+        }
+    }
+    ui.text("hud", "Gold " + str(money) + "  Lives " + str(lives) + "  Wave " + str(wave))
+    if lives <= 0 {
+        ui.message("The line is broken. Wave " + str(wave) + " reached.")
+        scene.restart()
+    }
+}
+
+on every(8.0) {
+    wave += 1
+    for i in 0..(2 + wave) {
+        let e = spawn Creep at (-30, 90 + random.int(0, 4) * 110)
+        e.body.velocity_x = e.speed
+    }
+}

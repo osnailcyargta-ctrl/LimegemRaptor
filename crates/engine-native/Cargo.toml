@@ -1,0 +1,15 @@
+[package]
+name = "engine-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native headless LimeScript engine harness for CI testing"
+
+[dependencies]
+limescript-core = { path = "../limescript-core" }
+limescript-host = { path = "../limescript-host" }
+serde_json = "1"
+
+[[bin]]
+name = "engine-native"
+path = "src/main.rs"

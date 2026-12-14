@@ -1,0 +1,155 @@
+game "Neon Skies" {
+    dimension: "3d"
+    width: 800
+    height: 600
+    background: "#101828"
+}
+entity Pilot {
+    sprite: "hero"
+    size: 30
+    speed: 170
+    health: 100
+    reach: 60
+    transform {
+        x: 400
+        y: 300
+        z: 0
+    }
+    body {
+        velocity_x: 0
+        velocity_y: 0
+        on_ground: False
+        gravity: False
+    }
+}
+entity Goblin {
+    sprite: "foe"
+    size: 28
+    speed: 76
+    damage: 10
+    health: 40
+    transform {
+        x: 0
+        y: 0
+        z: 0
+    }
+    body {
+        velocity_x: 0
+        velocity_y: 0
+        on_ground: False
+        gravity: False
+    }
+}
+entity Pickup {
+    sprite: "pickup"
+    size: 16
+    heal: 20
+}
+entity RainDrop {
+    sprite: "rain"
+    size: 6
+    body {
+        velocity_x: 0
+        velocity_y: 320
+        on_ground: False
+        gravity: False
+    }
+}
+
+let score = 0
+let gold = 40
+
+
+on start {
+    let h = spawn Pilot at (400, 300, 0)
+    camera.follow(h)
+    for i in 0..6 {
+        spawn Goblin at (random.int(50, 750), random.int(50, 550), 0)
+    }
+    for i in 0..4 {
+        spawn Pickup at (random.int(50, 750), random.int(50, 550), 0)
+    }
+}
+
+on update(dt) {
+    let h = first("Pilot")
+    if h == nil {
+        return
+    }
+    let mvx = input.axis_x() * h.speed
+    h.body.velocity_x = mvx
+    let mvy = input.axis_y() * h.speed
+    h.body.velocity_y = mvy
+    if input.pressed("jump") and h.body.on_ground {
+        h.z = 40
+        sfx.play("jump")
+    }
+    h.z -= 120 * dt
+    if h.z < 0 {
+        h.z = 0
+        h.body.on_ground = true
+    }
+    for e in all("Goblin") {
+        if e.z == 0 {
+            let dd = math.sqrt((e.x - h.x) * (e.x - h.x) + (e.y - h.y) * (e.y - h.y))
+            if dd < h.reach and input.down("fire") {
+                e.health -= 25
+                e.z = 30
+                sfx.play("hit")
+            }
+        } else {
+            e.z -= 120 * dt
+            if e.z < 0 {
+                e.z = 0
+            }
+        }
+    }
+for r in all("RainDrop") {
+    if r.y > 620 {
+        r.despawn()
+    }
+}
+
+ui.text("shop", "Gold " + str(gold) + "  [b] buy kit 25g")
+
+}
+
+on collide(Pilot, Goblin) {
+    a.health -= b.damage
+    sfx.play("hurt")
+    if a.health <= 0 {
+        ui.message("Defeated. Score: " + str(score))
+        scene.restart()
+    }
+}
+
+on collide(Pilot, Pickup) {
+    a.health += b.heal
+    if a.health > 100 {
+        a.health = 100
+    }
+    score += 5
+    b.despawn()
+    sfx.play("pickup")
+}
+
+on every(3.0) {
+    if random.chance(0.7) {
+        spawn Goblin at (random.int(50, 750), random.int(50, 550), 0)
+    }
+}
+on every(0.18) {
+    for i in 0..3 {
+        let r = spawn RainDrop at (random.int(0, 800), -10)
+        r.body.velocity_y = 300 + random.float(0, 120)
+    }
+}
+on input("b") {
+    if gold >= 25 {
+        gold -= 25
+        ui.message("Bought a repair kit")
+        sfx.play("pickup")
+    } else {
+        ui.message("Not enough gold")
+    }
+}

@@ -1,0 +1,108 @@
+game "Cosmic Voyage" {
+    dimension: "2d"
+    width: 800
+    height: 600
+    background: "#0e1420"
+}
+entity Ship {
+    sprite: "ship"
+    size: 26
+    speed: 280
+    fire_rate: 0.22
+    health: 4
+    transform {
+        x: 400
+        y: 520
+    }
+    body {
+        velocity_x: 0
+        velocity_y: 0
+        on_ground: False
+        gravity: False
+    }
+}
+entity Laser {
+    sprite: "shot"
+    size: 8
+    damage: 20
+}
+entity Asteroid {
+    sprite: "rock"
+    size: 26
+    hp: 20
+}
+let score = 0
+let fire_cd = 0.0
+
+on start {
+    let s = spawn Ship at (400, 520)
+    camera.follow(s)
+}
+
+on update(dt) {
+    let s = first("Ship")
+    if s == nil {
+        return
+    }
+    let mvx = input.axis_x() * s.speed
+    s.body.velocity_x = mvx
+    let mvy = input.axis_y() * s.speed
+    s.body.velocity_y = mvy
+    if s.x < 20 {
+        s.x = 20
+    }
+    if s.x > 780 {
+        s.x = 780
+    }
+    if s.y < 40 {
+        s.y = 40
+    }
+    if s.y > 560 {
+        s.y = 560
+    }
+    fire_cd -= dt
+    if input.down("fire") and fire_cd <= 0 {
+        let p = spawn Laser at (s.x, s.y - 22)
+        p.body.velocity_y = -520
+        fire_cd = s.fire_rate
+        sfx.play("laser")
+    }
+    for r in all("Asteroid") {
+        if r.y > 640 {
+            r.despawn()
+            score += 5
+        }
+    }
+    ui.text("hud", "Score: " + str(score))
+    ui.bar("hull", s.health / 4, "#66d9ff")
+}
+
+on collide(Laser, Asteroid) {
+    b.hp -= a.damage
+    a.despawn()
+    if b.hp <= 0 {
+        score += 15
+        physics.explode(b.x, b.y, 50, 3)
+        b.despawn()
+        sfx.play("boom")
+    }
+}
+
+on collide(Ship, Asteroid) {
+    a.health -= 1
+    b.despawn()
+    sfx.play("hurt")
+    if a.health <= 0 {
+        ui.message("Ship destroyed. Final score: " + str(score))
+        scene.restart()
+    }
+}
+
+on every(2.4) {
+    for i in 0..2 {
+        let r = spawn Asteroid at (random.int(30, 770), -30)
+        r.size = random.int(16, 34)
+        r.body.velocity_y = 100 + random.float(0, 60)
+        r.body.velocity_x = random.float(-50, 50)
+    }
+}

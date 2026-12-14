@@ -1,0 +1,4 @@
+target/
+node_modules/
+web/js/pkg/limescript_wasm_bg.wasm.d.ts
+Cargo.lock.bak

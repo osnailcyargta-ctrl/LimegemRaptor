@@ -1,0 +1,15 @@
+[package]
+name = "limescript-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bevy engine integration for LimeScript: rendering, input and the game loop driven by the LimeScript VM"
+
+[dependencies]
+limescript-core = { path = "../limescript-core" }
+limescript-host = { path = "../limescript-host" }
+bevy = { version = "0.14", default-features = false, features = [
+    "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite",
+    "bevy_asset", "bevy_text", "bevy_ui", "webgl2", "x11",
+] }
+serde_json = "1"
