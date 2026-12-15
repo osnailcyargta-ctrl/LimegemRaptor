@@ -36,7 +36,7 @@ a configuration file — see [docs/LANG_SPEC.md](docs/LANG_SPEC.md).
 | LimeScript language: lexer, parser, AST, interpreter, stdlib, diagnostics | **implemented** — 10 Rust tests + 8 corpus archetype programs run headless |
 | Reference engine host: entity store, body integration, AABB collision events, timers, camera, UI, sfx, storage | **implemented** and unit-tested |
 | WASM browser runtime (wasm-bindgen) | **implemented** — 526 KB optimized module |
-| Bevy integration (rendering + input bridge + game loop) | code complete; compiles with `cargo check` (needs windowed platform to run; WASM build of Bevy is future work — the browser uses the reference host) |
+| Bevy integration (rendering + input bridge + game loop) | **implemented, compiles** — `cargo check -p limescript-engine` verified fresh with bevy 0.14; running needs a windowed platform; WASM build of Bevy is future work (the browser uses the reference host) |
 | Transformer LM trained on LimeScript corpus (20,827,520 params) | **trained** — 4200 steps; artifacts in [LimegemRaptor-Model](https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model) (release v0.2.0) |
 | In-browser inference (onnxruntime-web, WASM EP, int8) | **implemented** — 100% greedy agreement with PyTorch on sampled tokens |
 | Autonomous loop: generate → parse → execute → observe → repair → re-execute | **implemented** in the UI (2 repair attempts, version history, rollback) |
