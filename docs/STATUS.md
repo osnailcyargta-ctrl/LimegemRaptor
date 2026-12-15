@@ -1,6 +1,6 @@
 # LimegemRaptor — Implementation Status
 
-Last updated: 2026-12-14. This file is the single source of truth for what is
+Last updated: 2026-12-15 (v0.2.0: continued training, decoding hardening, CI + Pages automation). This file is the single source of truth for what is
 implemented, what is tested, what is partial, and what is planned.
 
 ## Verified end-to-end

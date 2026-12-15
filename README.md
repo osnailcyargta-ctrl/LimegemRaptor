@@ -1,5 +1,8 @@
 # LimegemRaptor
 
+[![CI](https://github.com/osnailcyargta-ctrl/LimegemRaptor/actions/workflows/ci.yml/badge.svg)](https://github.com/osnailcyargta-ctrl/LimegemRaptor/actions/workflows/ci.yml)
+[![Deploy to GitHub Pages](https://github.com/osnailcyargta-ctrl/LimegemRaptor/actions/workflows/deploy.yml/badge.svg)](https://github.com/osnailcyargta-ctrl/LimegemRaptor/actions/workflows/deploy.yml)
+
 Autonomous AI game development platform. You describe a game in natural
 language; a **genuinely trained 20.8M-parameter Transformer** generates
 **LimeScript** — the platform's own programming language — which is parsed and
@@ -34,9 +37,11 @@ a configuration file — see [docs/LANG_SPEC.md](docs/LANG_SPEC.md).
 | Reference engine host: entity store, body integration, AABB collision events, timers, camera, UI, sfx, storage | **implemented** and unit-tested |
 | WASM browser runtime (wasm-bindgen) | **implemented** — 526 KB optimized module |
 | Bevy integration (rendering + input bridge + game loop) | code complete; compiles with `cargo check` (needs windowed platform to run; WASM build of Bevy is future work — the browser uses the reference host) |
-| Transformer LM trained on LimeScript corpus (20,827,520 params) | **trained** — train loss 0.094, val loss 0.074; artifacts in [LimegemRaptor-Model](https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model) |
+| Transformer LM trained on LimeScript corpus (20,827,520 params) | **trained** — 4200 steps; artifacts in [LimegemRaptor-Model](https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model) (release v0.2.0) |
 | In-browser inference (onnxruntime-web, WASM EP, int8) | **implemented** — 100% greedy agreement with PyTorch on sampled tokens |
 | Autonomous loop: generate → parse → execute → observe → repair → re-execute | **implemented** in the UI (2 repair attempts, version history, rollback) |
+| Decoding hardening (repetition-spiral guard in the inference worker + tidy pass: degenerate-line cleanup, brace balance) | **implemented** — mirrors the sandbox pipeline in `LimegemRaptor-Model/generate.py` |
+| Exact training-format prompt builders (`<eos>` before `<code>`, fix-context capped inside max_pos) | **implemented** in `js/ort-model.js` |
 | Screenshot capture + heuristic visual analysis | **implemented** (frame luminance/contrast/palette stats feed the AI context; the trained vision encoder is experimental) |
 | Asset pipeline: procedural sprites + WebAudio synth SFX | **implemented** (no external assets needed) |
 | Game export (.lime + manifest + screenshot) | **implemented** |
@@ -56,6 +61,11 @@ wasm-bindgen --target web --out-dir web/js/pkg target/wasm32-unknown-unknown/rel
 # serve the app locally
 python3 -m http.server -d web 8000
 ```
+
+CI runs the Rust tests, a wasm32 build with pinned `wasm-bindgen-cli`, and node
+syntax checks on every push. The `Deploy to GitHub Pages` workflow rebuilds
+the WASM runtime from source in CI and publishes `web/` — the site always
+matches `main`.
 
 ## License
 
