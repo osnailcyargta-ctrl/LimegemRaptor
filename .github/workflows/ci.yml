@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  rust-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: language + engine tests (lexer, parser, interpreter, host)
+        run: cargo test --workspace
+      - name: headless engine harness builds
+        run: cargo build --release -p engine-native
+
+  wasm-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: install wasm-bindgen-cli (pinned to crate version)
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: build browser runtime
+        run: cargo build --release -p limescript-wasm --target wasm32-unknown-unknown
+      - name: bindgen
+        run: wasm-bindgen --out-dir web/js/pkg --target web target/wasm32-unknown-unknown/release/limescript_wasm.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-pkg
+          path: web/js/pkg
+
+  web-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: node syntax check for all browser JS
+        run: |
+          for f in web/js/*.js; do
+            node --check "$f"
+          done

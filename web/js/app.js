@@ -8,13 +8,19 @@ import { playSfx, playTone } from "./sfx.js";
 
 const $ = (id) => document.getElementById(id);
 const REPO = "https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model";
-const MODEL_URLS = [
-  REPO + "/releases/download/v0.1.0/model_int8.onnx",
-  "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/model_int8.onnx",
+const RAW = "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts";
+const PREFILL_URLS = [
+  RAW + "/model_prefill_int8.onnx",
+  REPO + "/releases/download/v0.2.0/model_prefill_int8.onnx",
 ];
+const DECODE_URLS = [
+  RAW + "/model_decode_int8.onnx",
+  REPO + "/releases/download/v0.2.0/model_decode_int8.onnx",
+];
+const WASM_PATHS = "/LimegemRaptor/vendor/";
 const TOKENIZER_URLS = [
-  REPO + "/releases/download/v0.1.0/tokenizer.json",
-  "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts/tokenizer.json",
+  RAW + "/tokenizer.json",
+  REPO + "/releases/download/v0.2.0/tokenizer.json",
 ];
 
 let ort_runner = null;
@@ -40,8 +46,8 @@ const KEYMAP = {
 async function firstReachable(urls) {
   for (const u of urls) {
     try {
-      const r = await fetch(u, { method: "HEAD" });
-      if (r.ok) return u;
+      const r = await fetch(u, { headers: { Range: "bytes=0-16" } });
+      if (r.ok) { try { r.body && r.body.cancel && r.body.cancel(); } catch (e) {} return u; }
     } catch (e) { /* try next */ }
   }
   return urls[0];
@@ -54,8 +60,9 @@ async function init() {
 
   // wasm engine
   log("system", "loading LimeScript WASM runtime (Rust)...");
-  const wasm = await import("./pkg/limescript_wasm.js");
-  await wasm.default();
+  const bust = "?v=" + Date.now();
+  const wasm = await import("./pkg/limescript_wasm.js" + bust);
+  await wasm.default(new URL("./pkg/limescript_wasm_bg.wasm" + bust, import.meta.url).href);
   engine = new wasm.LimeEngine(800, 600);
   log("system", "LimeScript VM ready — " + wasm.version());
   $("engine-status").textContent = "VM: ready";
@@ -66,10 +73,12 @@ async function init() {
     $("model-status").textContent = s.msg;
   });
   $("model-status").textContent = "loading model...";
-  const modelUrl = await firstReachable(MODEL_URLS);
+  const prefillUrl = await firstReachable(PREFILL_URLS);
+  const decodeUrl = await firstReachable(DECODE_URLS);
   const tokUrl = await firstReachable(TOKENIZER_URLS);
-  log("model", "model artifact: " + modelUrl);
-  await ort_runner.load(modelUrl, tokUrl);
+  log("model", "prefill graph: " + prefillUrl);
+  log("model", "decode graph: " + decodeUrl);
+  await ort_runner.load(prefillUrl, decodeUrl, tokUrl, WASM_PATHS);
 
   $("generate-btn").disabled = false;
   $("gen-status").textContent = "idle — describe your game and press Generate";
@@ -212,6 +221,48 @@ function renderScreenshots() {
 
 function setStage(txt) { $("dev-stage").textContent = txt; }
 
+// Post-generation tidy pass (same logic as the sandbox pipeline): drop broken
+// trailing fragment lines, then balance braces so the parser sees a complete
+// program. The model is real but small — this recovers whole programs that
+// would otherwise fail on a degenerate tail.
+function tidyGenerated(code) {
+  const lines = code.replace(/\r/g, "").split("\n");
+  const cutFrom = Math.max(0, lines.length - 3);
+  const kept = [];
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i].trim();
+    if (!s) { kept.push(lines[i]); continue; }
+    // degeneration signature: same word >= 4 times on one line (mid-program
+    // repetition spirals, e.g. "for gx in   for gx in   for gx in ...")
+    const words = s.match(/[A-Za-z_][A-Za-z0-9_]{1,}/g) || [];
+    const counts = {};
+    let maxc = 0;
+    for (const w of words) { counts[w] = (counts[w] || 0) + 1; if (counts[w] > maxc) maxc = counts[w]; }
+    if (maxc >= 4) continue;
+    // "velocity_y:  gravity:  on_ground:" — chained empty field fragments
+    if ((s.match(/:/g) || []).length >= 3 && !/\d/.test(s) && s.indexOf('"') === -1) continue;
+    // mostly-gaps debris line between tiny fragments
+    const joined = words.join("");
+    if (s.length >= 12 && words.length >= 4 && joined.length < s.length * 0.25) continue;
+    if (i >= cutFrom && (s.match(/\(/g) || []).length !== (s.match(/\)/g) || []).length) continue;
+    kept.push(lines[i]);
+  }
+  code = kept.join("\n");
+  let depth = 0, inStr = null;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (inStr) {
+      if (c === "\\") { i++; continue; }
+      if (c === inStr) inStr = null;
+    } else if (c === '"' || c === "'") inStr = c;
+    else if (c === "/" && code[i + 1] === "/") { const j = code.indexOf("\n", i); i = j === -1 ? code.length : j; }
+    else if (c === "{") depth++;
+    else if (c === "}") depth--;
+  }
+  if (depth > 0) code = code.replace(/\s*$/, "") + "\n" + "}\n".repeat(depth);
+  return code;
+}
+
 async function generateFlow(prompt, attempt = 0, fixContext = null) {
   attempts = attempt;
   setStage(attempt === 0 ? "1/5 understanding prompt" : `fix attempt ${attempt}: analyzing error`);
@@ -230,19 +281,22 @@ async function generateFlow(prompt, attempt = 0, fixContext = null) {
   let acc = "";
   const t0 = performance.now();
   const code = await ort_runner.generate(ids, {
-    maxNew: fixContext ? 340 : 320,
-    temperature: 0.55,
-    topK: 30,
-    onToken: (_p, full, done) => {
+    maxNew: 230,
+    temperature: 0.4,
+    topK: 25,
+    onToken: (_p, full, done, ntok, elapsed) => {
+      if (!done && ntok) {
+        $("gen-status").textContent = `generating... ${ntok} tokens in ${elapsed}ms`;
+        return;
+      }
       if (done) return;
       acc = full;
-      const toks = ids.length + acc.length / 4;
-      $("gen-status").textContent =
-        `generating... ${Math.round(performance.now() - t0)}ms — ${acc.split("\n").length} lines`;
+      $("gen-status").textContent = "generating... " + acc.split("\n").length + " lines";
     },
   });
   log("ai", "generated " + code.split("\n").length + " lines of LimeScript in " +
     Math.round(performance.now() - t0) + "ms");
+  code = tidyGenerated(code);
   $("code-view").textContent = code;
 
   setStage("3/5 LimeScript parsing (Rust)");

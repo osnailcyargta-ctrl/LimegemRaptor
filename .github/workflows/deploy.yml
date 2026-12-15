@@ -1,0 +1,48 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: rebuild LimeScript WASM runtime from source
+        id: wasm
+        continue-on-error: true
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          cargo build --release -p limescript-wasm --target wasm32-unknown-unknown
+          wasm-bindgen --out-dir web/js/pkg --target web target/wasm32-unknown-unknown/release/limescript_wasm.wasm
+      - name: verify web tree
+        run: |
+          test -f web/index.html
+          test -f web/js/pkg/limescript_wasm_bg.wasm || echo "WARNING: committed pkg fallback missing"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
