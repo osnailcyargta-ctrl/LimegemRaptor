@@ -17,6 +17,6 @@
     "n_layers": 8,
     "n_heads": 8,
     "d_ff": 1792,
-    "max_pos": 512
+    "max_pos": 1216
   }
 }

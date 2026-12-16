@@ -6,7 +6,7 @@ importScripts('../vendor/ort.min.js');
 let prefillSession = null;
 let decodeSession = null;
 const L = 8, H = 8, DH = 56;
-const MAX_CTX = 512;   // match training max_seq (export_meta.json); 320 starved long programs
+const MAX_CTX = 1216;  // match fine-tuned pos_emb (v0.4.0); was 512 — full games need the room
 
 function causalMask(T, P) {
   const total = P + T;

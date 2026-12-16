@@ -98,10 +98,14 @@ def truncate_and_clean_text(code):
             continue
         # degeneration signature: the same identifier/word appears >= 4 times on one line
         words = re.findall(r"[A-Za-z_][A-Za-z0-9_]{1,}", stripped)
+        # spiral signature = a LONG identifier repeated >= 4 times; short grid
+        # identifiers (hx, hy, dx, cx) repeat constantly in legit conditions
         counts = {}
         for w in words:
-            counts[w] = counts.get(w, 0) + 1
-        if counts and max(counts.values()) >= 4:
+            if len(w) > 3:
+                counts[w] = counts.get(w, 0) + 1
+        is_block_opener = stripped.endswith("{")
+        if counts and max(counts.values()) >= 4 and not is_block_opener:
             continue
         # "velocity_y:  gravity:  on_ground:" — chained empty field fragments
         if stripped.count(":") >= 3 and not any(ch.isdigit() or ch == '"' for ch in stripped):

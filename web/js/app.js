@@ -210,6 +210,9 @@ function initInput() {
     const active = document.activeElement;
     if (active && active !== document.body && typeof active.blur === "function") active.blur();
     inputState.mouse.down = true;
+    // v0.3.1 blind spot: on input("mouse") handlers only fire via press_key —
+    // mouse clicks were never forwarded, so click-to-build games never worked
+    if (running && engine) engine.press_key("mouse");
   });
   window.addEventListener("mouseup", () => { inputState.mouse.down = false; });
 }
@@ -265,7 +268,10 @@ function updateDebugPanel(st) {
 
 function maybeScreenshot(st) {
   const now = performance.now();
-  if (now - lastScreenshotAt > 3000 && st.entity_count > 0) {
+  const hasContent = st.entity_count > 0;
+  // capture a blank canvas ONCE too — the AI vision feed must SEE the blank
+  // frame so a do-nothing program is visible instead of silently "running"
+  if (now - lastScreenshotAt > 3000 && (hasContent || screenshots.length === 0)) {
     lastScreenshotAt = now;
     captureScreenshot();
   }
@@ -339,8 +345,11 @@ function tidyGenerated(code) {
     const words = s.match(/[A-Za-z_][A-Za-z0-9_]{1,}/g) || [];
     const counts = {};
     let maxc = 0;
-    for (const w of words) { counts[w] = (counts[w] || 0) + 1; if (counts[w] > maxc) maxc = counts[w]; }
-    if (maxc >= 4) continue;
+    for (const w of words) { if (w.length > 3) { counts[w] = (counts[w] || 0) + 1; if (counts[w] > maxc) maxc = counts[w]; } }
+    // spiral signature = a LONG identifier repeated >= 4 times; hx/dx/cx-style
+    // short grid identifiers repeat legitimately in condition lines
+    const opensBlock = /\{\s*$/.test(s);
+    if (maxc >= 4 && !opensBlock) continue;
     // "velocity_y:  gravity:  on_ground:" — chained empty field fragments
     if ((s.match(/:/g) || []).length >= 3 && !/\d/.test(s) && s.indexOf('"') === -1) continue;
     // mostly-gaps debris line between tiny fragments
@@ -380,7 +389,39 @@ function tidyGenerated(code) {
   return code;
 }
 
-const MAX_NEW_TOKENS = 420;          // prompt (≤90 tok) + generation must fit training max_seq 512
+// Genre conformance: the 20.8M model sometimes builds the wrong game for the
+// prompt (a snake prompt yielding a tower program). These signature sets and
+// the fix errors mirror model-train/data2/retry_pairs.jsonl wording so the
+// repair attempt actually teaches the model the recovery it was trained on.
+const GENRE_CONFORMANCE = [
+  {
+    match: (p) => p.includes("snake"),
+    name: "a snake game",
+    signatures: ["Segment", "Snake", "snake"],
+    fixError: "runtime: wrong game — the prompt asked for a snake game but the program builds something else. Rebuild it as a snake game: a step-based snake on a 40px grid, food to eat, score HUD and game over on wall or self bite",
+  },
+  {
+    match: (p) => p.includes("minesweeper") || p.includes("mine"),
+    name: "a minesweeper game",
+    signatures: ["Cell", "mine", "Mine"],
+    fixError: "runtime: wrong game — the prompt asked for a minesweeper game but the program builds something else. Rebuild it as a minesweeper game: an 8x8 grid of clickable cells, 10 hidden mines, neighbor numbers, reveal counter and win detection",
+  },
+  {
+    match: (p) => p.includes("tower defense") || p.includes("tower") || p.includes("cannon"),
+    name: "a tower defense game",
+    signatures: ["Cannon", "Raider", "tower"],
+    fixError: "runtime: wrong game — the prompt asked for a tower defense game but the program builds something else. Rebuild it as a tower defense game: click to build cannons that auto-shoot raiders, bounty gold, lives and wave spawning",
+  },
+];
+
+function detectGenre(prompt) {
+  const p = String(prompt).toLowerCase();
+  for (const g of GENRE_CONFORMANCE) if (g.match(p)) return g;
+  return null;
+}
+
+const MAX_NEW_TOKENS = 1120;         // prompt (≤44 tok) + generation must fit pos_emb 1216
+                                     // (v0.4.0 fine-tune: full-program seq 1120 training)
 const STREAM_STALL_MS = 100000;      // no progress for this long → watchdog aborts
 const STREAM_TOTAL_MS = 600000;      // hard ceiling for one generation
 const MAX_ATTEMPTS = 2;              // initial generation + 1 repair, per spec
@@ -479,6 +520,13 @@ async function generateFlow(prompt, attempt = 0, fixContext = null) {
     resizeCanvas();
     log("parse", "parsed OK — game \"" + (cfg.title || "untitled") + "\" (" + dims.dimension + " " + dims.width + "x" + dims.height + ")");
 
+    const genre = detectGenre(prompt);
+    if (genre && attempt < MAX_ATTEMPTS - 1 && !genre.signatures.some(sig => finalCode.includes(sig))) {
+      log("ai", "genre check failed — the prompt asked for " + genre.name + " but the program contains none of: " + genre.signatures.join(", "));
+      log("ai", "attempting rebuild as " + genre.name);
+      return generateFlow(prompt, attempt + 1, { err: genre.fixError, code: finalCode });
+    }
+
     setStage("4/5 executing in engine (WASM)");
     engine.start();
     running = true;
@@ -516,6 +564,31 @@ function observeAndRepair(prompt) {
   repairTimer = setTimeout(async () => {
     if (!running) return;
     const errs = (lastState && lastState.errors || []).filter(e => e.startsWith("runtime error"));
+    const blank = lastState && lastState.spawned === 0 && lastState.entity_count === 0;
+    if (blank && attempts < MAX_ATTEMPTS - 1) {
+      // v0.3.1 blind spot: a program that spawns nothing has NO runtime errors,
+      // so the old error-count trigger never fired and the canvas stayed blank
+      // forever while the UI claimed "live". Blank canvas is a failure now.
+      log("ai", "observed blank canvas — 0 entities spawned after 6s, the program draws nothing");
+      visionReport = "frame stats: blank canvas, 0 entities — program produced no visible game";
+      running = false;
+      const currentCode = $("code-view").textContent;
+      await generateFlow(prompt, attempts + 1, {
+        err: "runtime: blank canvas — the program spawned 0 entities. It must spawn entities inside on start (e.g. spawn Segment at (400, 300)) and update them in on update",
+        code: currentCode,
+      });
+      return;
+    }
+    if (blank) {
+      log("ai", "blank canvas after " + attempts + " attempt(s) — repair budget exhausted, reporting honestly");
+      setStage("failed: blank canvas — no playable game");
+      $("gen-status").textContent = "game renders blank — " + attempts + " attempt(s) used, no playable result";
+      $("gen-status").classList.add("bad");
+      setTimeout(() => $("gen-status").classList.remove("bad"), 8000);
+      $("ai-status").classList.remove("busy");
+      $("generate-btn").classList.remove("busy");
+      return;
+    }
     if (errs.length >= 3 && attempts < MAX_ATTEMPTS - 1) {
       log("ai", "observed " + errs.length + " runtime errors — attempting autonomous repair");
       running = false;
