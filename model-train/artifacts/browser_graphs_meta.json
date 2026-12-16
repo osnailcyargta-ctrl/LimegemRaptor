@@ -1,0 +1,14 @@
+{
+  "prefill": "/home/z/my-project/repos/LimegemRaptor-Model/artifacts/model_prefill_int8.onnx",
+  "decode": "/home/z/my-project/repos/LimegemRaptor-Model/artifacts/model_decode_int8.onnx",
+  "cache_layout": [
+    8,
+    2,
+    1,
+    8,
+    "p_len",
+    56
+  ],
+  "agreement": "25/25",
+  "step": 4200
+}

@@ -134,3 +134,19 @@ button:disabled { opacity: 0.35; cursor: default; }
 .versions button { padding: 2px 8px; font-size: 10px; margin: 0; }
 .note, .arch { font-size: 11px; color: var(--muted); line-height: 1.5; }
 .arch a { color: var(--accent2); }
+
+/* ---- model upload (v0.3.0) ---- */
+.model-actions button.ghost {
+  background: transparent;
+  color: var(--muted);
+}
+.model-actions button {
+  font-size: 12px;
+}
+.muted-note {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 6px 0 0;
+  line-height: 1.4;
+}
+.muted-note a { color: var(--accent2); }

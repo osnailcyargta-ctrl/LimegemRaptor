@@ -6,6 +6,7 @@
 <title>LimegemRaptor — Autonomous AI Game Development</title>
 <link rel="stylesheet" href="css/style.css">
 <script src="vendor/ort.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
 </head>
 <body>
 <header>
@@ -32,6 +33,15 @@ Create a 3D arena battle with elevation and health pickups."></textarea>
       <button id="generate-btn" disabled>Generate</button>
       <span id="gen-status" class="muted">loading model...</span>
     </div>
+    <h2>Model</h2>
+    <div class="row model-actions">
+      <input type="file" id="model-file" accept=".zip" hidden>
+      <button id="upload-model-btn">Upload model (.zip)</button>
+      <button id="reset-model-btn" class="ghost">Reset to bundled</button>
+    </div>
+    <p class="muted-note">Bring your own model: upload a zip with tokenizer.json + model_prefill_*.onnx +
+    model_decode_*.onnx. It is validated, loaded into the inference worker from memory and stored in
+    IndexedDB — never sent to any server. Format: <a href="https://github.com/osnailcyargta-ctrl/LimegemRaptor/blob/main/web/model/README.md">model zip spec</a>.</p>
     <h2>Generated LimeScript</h2>
     <pre id="code-view" class="code">// generated code appears here</pre>
     <div class="row">
@@ -73,12 +83,12 @@ Create a 3D arena battle with elevation and health pickups."></textarea>
     <div class="arch muted">
       prompt → Transformer 20.8M (ONNX int8, in-browser) → LimeScript →
       Rust lexer/parser → Rust interpreter → WASM engine host → canvas renderer.<br><br>
-      Repo A: <a href="https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model">LimegemRaptor-Model</a><br>
-      Repo B: this app (GitHub Pages).
+      Single repository: engine + language + model artifacts (<code>web/model/</code>)
+      + full training pipeline (<code>model-train/</code>). Hosted on GitHub Pages.
     </div>
   </section>
 </main>
 
-<script type="module" src="js/app.js?v=7"></script>
+<script type="module" src="js/app.js?v=8"></script>
 </body>
 </html>

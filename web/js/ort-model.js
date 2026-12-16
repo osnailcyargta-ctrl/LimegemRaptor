@@ -17,9 +17,19 @@ export class ModelRunner {
   async load(prefillUrl, decodeUrl, tokenizerUrl, wasmPaths) {
     this.statusCb({ stage: "model", msg: "fetching tokenizer..." });
     const tokData = await (await fetch(tokenizerUrl)).json();
+    return this.loadFromBuffers(tokData, null, null, prefillUrl, decodeUrl, wasmPaths);
+  }
+
+  // Loads a tokenizer from a parsed object and the two ONNX graphs either from
+  // URLs (bundled / remote model) or from ArrayBuffers (uploaded zip model).
+  async loadFromBuffers(tokData, prefillBuf, decodeBuf, prefillUrl, decodeUrl, wasmPaths) {
+    if (!tokData || !Array.isArray(tokData.vocab)) {
+      throw new Error("invalid tokenizer.json: missing vocab array");
+    }
     this.tok = new LimeTokenizer(tokData);
     this.statusCb({ stage: "model", msg: "tokenizer ready (vocab " + this.tok.vocab.size + ")" });
 
+    if (this.worker) this.worker.terminate();
     this.worker = new Worker("js/worker.js");
     this.statusCb({ stage: "model", msg: "creating inference sessions..." });
     this._handlers = new Set();
@@ -44,8 +54,27 @@ export class ModelRunner {
         }
       }
     };
-    this.worker.postMessage({ type: "load", prefillUrl, decodeUrl, wasmPaths });
+    // The worker answers with {type:"loaded"} (resolved) or {type:"error"}
+    // (rejected). v0.2.0 regressed here with an `await done` on an undefined
+    // identifier — fixed in v0.3.0 by awaiting a real promise wired to the
+    // message handlers below.
+    const done = new Promise((resolve, reject) => {
+      this._loadResolve = resolve;
+      this._loadReject = reject;
+    });
+    if (prefillBuf && decodeBuf) {
+      this.worker.postMessage({ type: "loadBuffers", prefillBuf, decodeBuf, wasmPaths });
+    } else {
+      this.worker.postMessage({ type: "load", prefillUrl, decodeUrl, wasmPaths });
+    }
     await done;
+    return this.tok;
+  }
+
+  async loadUploaded(tokData, prefillBuf, decodeBuf, wasmPaths, label) {
+    this.ready = false;
+    await this.loadFromBuffers(tokData, prefillBuf, decodeBuf, null, null, wasmPaths);
+    this.statusCb({ stage: "model", msg: "model ready — uploaded model: " + (label || "custom zip") });
   }
 
   buildPromptIds(prompt) {

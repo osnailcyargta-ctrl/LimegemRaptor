@@ -3,24 +3,27 @@
 // with parse/runtime error feedback, automatic correction attempts, screenshots and version history.
 
 import { ModelRunner } from "./ort-model.js";
+import { ModelZipStore, ModelZipError } from "./model-zip.js";
 import { Renderer } from "./renderer.js";
 import { playSfx, playTone } from "./sfx.js";
 
 const $ = (id) => document.getElementById(id);
-const REPO = "https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model";
-const RAW = "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor-Model/main/artifacts";
+// Single-repo layout (v0.3.0): the model ships with the app (web/model/) and
+// is served by GitHub Pages; the raw.githubusercontent URL of this same repo
+// is the fallback. No external model host is involved.
+const RAW = "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor/main/web/model";
 const PREFILL_URLS = [
+  "model/model_prefill_int8.onnx",
   RAW + "/model_prefill_int8.onnx",
-  REPO + "/releases/download/v0.2.0/model_prefill_int8.onnx",
 ];
 const DECODE_URLS = [
+  "model/model_decode_int8.onnx",
   RAW + "/model_decode_int8.onnx",
-  REPO + "/releases/download/v0.2.0/model_decode_int8.onnx",
 ];
 const WASM_PATHS = "/LimegemRaptor/vendor/";
 const TOKENIZER_URLS = [
+  "model/tokenizer.json",
   RAW + "/tokenizer.json",
-  REPO + "/releases/download/v0.2.0/tokenizer.json",
 ];
 
 let ort_runner = null;
@@ -72,18 +75,63 @@ async function init() {
     log("model", s.msg);
     $("model-status").textContent = s.msg;
   });
-  $("model-status").textContent = "loading model...";
-  const prefillUrl = await firstReachable(PREFILL_URLS);
-  const decodeUrl = await firstReachable(DECODE_URLS);
-  const tokUrl = await firstReachable(TOKENIZER_URLS);
-  log("model", "prefill graph: " + prefillUrl);
-  log("model", "decode graph: " + decodeUrl);
-  await ort_runner.load(prefillUrl, decodeUrl, tokUrl, WASM_PATHS);
+  // model: prefer a user-uploaded zip persisted in IndexedDB, else bundled
+  initModelControls();
+  const saved = await ModelZipStore.load().catch(() => null);
+  if (saved && saved.tokenizer && saved.prefill && saved.decode) {
+    log("model", "using uploaded model from browser storage: " + saved.name);
+    $("model-status").textContent = "loading uploaded model...";
+    await ort_runner.loadUploaded(saved.tokenizer, saved.prefill, saved.decode, WASM_PATHS, saved.name);
+    $("model-status").textContent = "model: uploaded (" + saved.name + ")";
+  } else {
+    $("model-status").textContent = "loading bundled model...";
+    const prefillUrl = await firstReachable(PREFILL_URLS);
+    const decodeUrl = await firstReachable(DECODE_URLS);
+    const tokUrl = await firstReachable(TOKENIZER_URLS);
+    log("model", "prefill graph: " + prefillUrl);
+    log("model", "decode graph: " + decodeUrl);
+    await ort_runner.load(prefillUrl, decodeUrl, tokUrl, WASM_PATHS);
+    $("model-status").textContent = "model: bundled (20.8M, int8)";
+  }
 
   $("generate-btn").disabled = false;
   $("gen-status").textContent = "idle — describe your game and press Generate";
   renderVersions();
   requestAnimationFrame(frame);
+}
+
+// ---------------- model upload (bring your own model, zip) ----------------
+
+function initModelControls() {
+  const fileInput = $("model-file");
+  if (!fileInput) return;
+  $("upload-model-btn").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files[0];
+    if (!file || !ort_runner) return;
+    $("model-status").textContent = "validating zip...";
+    log("model", "uploading model zip: " + file.name + " (" + Math.round(file.size / 1048576) + " MB)");
+    try {
+      const rec = await ModelZipStore.fromFile(file);
+      $("model-status").textContent = "creating sessions (uploaded model)...";
+      await ort_runner.loadUploaded(rec.tokenizer, rec.prefill, rec.decode, WASM_PATHS, rec.name);
+      await ModelZipStore.save(rec);
+      $("model-status").textContent = "model: uploaded (" + rec.name + ")";
+      log("model", "uploaded model validated, loaded and saved in browser storage (survives reloads)");
+      $("gen-status").textContent = "idle — custom model active";
+      $("generate-btn").disabled = false;
+    } catch (e) {
+      const msg = e instanceof ModelZipError ? e.message : String((e && e.message) || e);
+      $("model-status").textContent = "upload failed";
+      log("model", "upload rejected: " + msg);
+    }
+    fileInput.value = "";
+  });
+  $("reset-model-btn").addEventListener("click", async () => {
+    try { await ModelZipStore.clear(); } catch (e) { /* ignore */ }
+    log("model", "cleared uploaded model — reloading bundled model");
+    location.reload();
+  });
 }
 
 // ---------------- input ----------------

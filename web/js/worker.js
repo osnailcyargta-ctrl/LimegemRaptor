@@ -67,13 +67,18 @@ function sampleLogits(logits, temperature, topK) {
 self.onmessage = async (ev) => {
   const msg = ev.data;
   try {
-    if (msg.type === 'load') {
+    if (msg.type === 'load' || msg.type === 'loadBuffers') {
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.wasmPaths = msg.wasmPaths;
+      const opts = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
       postMessage({ type: 'status', msg: 'creating prefill session...' });
-      prefillSession = await ort.InferenceSession.create(msg.prefillUrl, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      prefillSession = msg.type === 'loadBuffers'
+        ? await ort.InferenceSession.create(new Uint8Array(msg.prefillBuf), opts)
+        : await ort.InferenceSession.create(msg.prefillUrl, opts);
       postMessage({ type: 'status', msg: 'creating decode session...' });
-      decodeSession = await ort.InferenceSession.create(msg.decodeUrl, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      decodeSession = msg.type === 'loadBuffers'
+        ? await ort.InferenceSession.create(new Uint8Array(msg.decodeBuf), opts)
+        : await ort.InferenceSession.create(msg.decodeUrl, opts);
       postMessage({ type: 'loaded' });
       return;
     }

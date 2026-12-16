@@ -1,0 +1,55 @@
+name: Continue training (CPU, optional)
+
+on:
+  workflow_dispatch:
+    inputs:
+      extra_steps:
+        description: "max total steps (resumes from committed ckpt if present)"
+        default: "5000"
+      lr:
+        description: "peak learning rate for this run"
+        default: "5e-5"
+      budget_minutes:
+        description: "training time budget (minutes)"
+        default: "45"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: model-train
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install deps
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install numpy onnx onnxruntime
+      - name: encode corpus
+        run: python encode_corpus.py
+      - name: resume training (time-budgeted chunk)
+        run: |
+          python train.py --resume --max-steps ${{ github.event.inputs.extra_steps }} \
+            --lr ${{ github.event.inputs.lr }} --time-budget ${{ github.event.inputs.budget_minutes }}00
+      - name: export ONNX artifacts (single graph + browser prefill/decode)
+        run: |
+          python export_onnx.py
+          python scripts/export_browser_graphs.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-artifacts
+          path: |
+            model-train/artifacts/ckpt.pt
+            model-train/artifacts/model_int8.onnx
+            model-train/artifacts/model_prefill_int8.onnx
+            model-train/artifacts/model_decode_int8.onnx
+            model-train/artifacts/model_kv_int8.onnx
+            model-train/artifacts/tokenizer.json
+            model-train/artifacts/train_log.jsonl
+            model-train/artifacts/export_meta.json
+            model-train/artifacts/browser_graphs_meta.json
+          if-no-files-found: error

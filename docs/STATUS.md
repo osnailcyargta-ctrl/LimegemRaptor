@@ -1,12 +1,33 @@
 # LimegemRaptor — Implementation Status
 
-Last updated: 2026-12-15 (v0.2.0: continued training, decoding hardening, CI + Pages automation). This file is the single source of truth for what is
+Last updated: 2026-12-16 (v0.3.0: single-repo consolidation, bring-your-own-model
+zip upload, model-load bugfix). This file is the single source of truth for what is
 implemented, what is tested, what is partial, and what is planned.
+
+## v0.3.0 changes
+
+- **Single repository.** `LimegemRaptor-Model` was consolidated into this repo
+  under `model-train/` (corpus pipeline, trainer, exporter, eval reports,
+  data + artifacts). The browser graphs are bundled in `web/model/` and served
+  by GitHub Pages — the app no longer fetches from a second repository.
+- **Bring-your-own-model (zip upload).** New `web/js/model-zip.js` + UI controls:
+  upload a zip with `tokenizer.json` + `model_prefill_*.onnx` + `model_decode_*.onnx`
+  (+ optional `config.json`); the bundle is validated (vocab/specials, ONNX size and
+  header, config consistency), loaded into the inference worker from in-memory
+  buffers and persisted in IndexedDB. "Reset to bundled model" restores the shipped
+  graphs. Nothing is uploaded to any server.
+- **Bugfix (regression found in v0.2.0):** `ModelRunner.load()` ended with
+  `await done` on an undefined identifier, which rejected model loading with a
+  ReferenceError. Replaced with a real promise wired to the worker's
+  `loaded`/`error` messages, and the URL→buffer load paths were unified in
+  `loadFromBuffers()`. Honest note: this regression was present in the deployed
+  v0.2.0 build; the fix is verified by `node --check` plus the local harness
+  run described below.
 
 ## Verified end-to-end
 
 1. Natural-language prompt understood → trained Transformer generates LimeScript
-   (see `LimegemRaptor-Model` training report; 100% torch↔ONNX agreement).
+   (see `model-train/eval/E2E_REPORT.md`; 100% torch↔ONNX agreement).
 2. Generated LimeScript parses with the project's own Rust parser
    (`cargo test -p limescript-core`, 10 tests + 8 archetype samples).
 3. Programs execute in the Rust interpreter + reference engine host:

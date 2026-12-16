@@ -1,0 +1,6 @@
+{
+  "vocab_size": 2864,
+  "train_tokens": 5491104,
+  "val_tokens": 109889,
+  "n_seqs": 3174
+}

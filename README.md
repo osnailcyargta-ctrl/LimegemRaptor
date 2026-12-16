@@ -11,6 +11,11 @@ your browser with no server and no paid AI API.
 
 Live app: https://osnailcyargta-ctrl.github.io/LimegemRaptor/
 
+**Single repository (v0.3.0).** Engine, language, model artifacts (`web/model/`)
+and the full training pipeline (`model-train/`) live in this repo. The workspace
+also supports **bring-your-own-model**: upload a model zip in the UI and it runs
+entirely in your browser (see [web/model/README.md](web/model/README.md)).
+
 ## Execution pipeline
 
 ```
@@ -37,10 +42,11 @@ a configuration file — see [docs/LANG_SPEC.md](docs/LANG_SPEC.md).
 | Reference engine host: entity store, body integration, AABB collision events, timers, camera, UI, sfx, storage | **implemented** and unit-tested |
 | WASM browser runtime (wasm-bindgen) | **implemented** — 526 KB optimized module |
 | Bevy integration (rendering + input bridge + game loop) | **implemented, compiles** — `cargo check -p limescript-engine` verified fresh with bevy 0.14; running needs a windowed platform; WASM build of Bevy is future work (the browser uses the reference host) |
-| Transformer LM trained on LimeScript corpus (20,827,520 params) | **trained** — 4200 steps; artifacts in [LimegemRaptor-Model](https://github.com/osnailcyargta-ctrl/LimegemRaptor-Model) (release v0.2.0) |
+| Transformer LM trained on LimeScript corpus (20,827,520 params) | **trained** — 4200 steps; artifacts bundled in `web/model/` (release v0.2.0), training pipeline in `model-train/` |
 | In-browser inference (onnxruntime-web, WASM EP, int8) | **implemented** — 100% greedy agreement with PyTorch on sampled tokens |
+| Bring-your-own-model: zip upload + validation + IndexedDB persistence | **implemented** (v0.3.0) — zip format documented in `web/model/README.md`; loaded into the worker from memory, no server involved |
 | Autonomous loop: generate → parse → execute → observe → repair → re-execute | **implemented** in the UI (2 repair attempts, version history, rollback) |
-| Decoding hardening (repetition-spiral guard in the inference worker + tidy pass: degenerate-line cleanup, brace balance) | **implemented** — mirrors the sandbox pipeline in `LimegemRaptor-Model/generate.py` |
+| Decoding hardening (repetition-spiral guard in the inference worker + tidy pass: degenerate-line cleanup, brace balance) | **implemented** — mirrors the sandbox pipeline in `model-train/generate.py` |
 | Exact training-format prompt builders (`<eos>` before `<code>`, fix-context capped inside max_pos) | **implemented** in `js/ort-model.js` |
 | Screenshot capture + heuristic visual analysis | **implemented** (frame luminance/contrast/palette stats feed the AI context; the trained vision encoder is experimental) |
 | Asset pipeline: procedural sprites + WebAudio synth SFX | **implemented** (no external assets needed) |

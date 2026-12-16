@@ -2,3 +2,12 @@ target/
 node_modules/
 web/js/pkg/limescript_wasm_bg.wasm.d.ts
 Cargo.lock.bak
+__pycache__/
+*.pyc
+model-train/artifacts/train.bin
+model-train/artifacts/val.bin
+model-train/artifacts/ckpt.pt
+model-train/artifacts/model_fp32.onnx
+model-train/artifacts/model_fp32.onnx.data
+model-train/logs/
+model-train/logs_tok.log

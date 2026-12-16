@@ -1,0 +1,30 @@
+{
+  "format": "limegemraptor-model-zip/1",
+  "name": "LimegemRaptor LM",
+  "version": "0.2.0",
+  "arch": "decoder-only-transformer",
+  "vocab_size": 2864,
+  "d_model": 448,
+  "n_layers": 8,
+  "n_heads": 8,
+  "d_ff": 1792,
+  "max_pos": 512,
+  "params": 20827520,
+  "quant": "int8 dynamic",
+  "cache_layout": [8, 2, 1, 8, "p_len", 56],
+  "graphs": {
+    "prefill": "model_prefill_int8.onnx",
+    "decode": "model_decode_int8.onnx"
+  },
+  "tokenizer": "tokenizer.json",
+  "specials": ["<pad>", "<bos>", "<eos>", "<prompt>", "<code>", "<error>"],
+  "prompt_format": "<bos><prompt> {natural language} <eos><code>",
+  "training": {
+    "steps": 4200,
+    "train_loss": 0.0739,
+    "val_loss": 0.1046,
+    "corpus_docs": 3174,
+    "train_tokens": 5491104,
+    "val_tokens": 109889
+  }
+}
