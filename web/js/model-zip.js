@@ -84,7 +84,16 @@ export class ModelZipStore {
     if (typeof JSZip === "undefined") throw new ModelZipError("jszip vendor script not loaded");
     const buf = await file.arrayBuffer();
     if (!isZip(buf)) throw new ModelZipError("not a zip archive (missing PK header)");
-    const zip = await JSZip.loadAsync(buf);
+    let zip;
+    try {
+      zip = await JSZip.loadAsync(buf);
+    } catch (e) {
+      // JSZip throws a raw Error when the central directory is missing — the
+      // classic signature of a truncated or corrupted download.
+      throw new ModelZipError(
+        "zip is corrupted or truncated (download probably did not finish) — re-download the file and try again"
+      );
+    }
     const entries = Object.values(zip.files).filter((e) => !e.dir);
 
     const tokEntry = entries.find((e) => basename(e.name) === "tokenizer.json");
