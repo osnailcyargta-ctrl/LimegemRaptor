@@ -14,10 +14,29 @@ export class ModelRunner {
     this.pending = null;
   }
 
+  // Hard-stop: terminate the worker and reject everything pending. Used by the
+  // UI watchdog when a generation wedges instead of progressing.
+  abort(reason) {
+    const msg = reason || "aborted by watchdog";
+    if (this.worker) { try { this.worker.terminate(); } catch (e) {} this.worker = null; }
+    this.ready = false;
+    if (this._loadReject) { const r = this._loadReject; this._loadReject = null; r(new Error(msg)); }
+    if (this._handlers) for (const h of [...this._handlers]) {
+      this._handlers.delete(h);
+      h({ data: { type: "error", message: msg } });
+    }
+    this.statusCb({ stage: "model", msg: "generation aborted: " + msg });
+  }
+
   async load(prefillUrl, decodeUrl, tokenizerUrl, wasmPaths) {
     this.statusCb({ stage: "model", msg: "fetching tokenizer..." });
     const tokData = await (await fetch(tokenizerUrl)).json();
-    return this.loadFromBuffers(tokData, null, null, prefillUrl, decodeUrl, wasmPaths);
+    // The WORKER fetches the graph URLs itself. Relative URLs would resolve
+    // against the worker script (js/worker.js) instead of the page, turning
+    // "model/x.onnx" into "js/model/x.onnx" → 404 → session never created.
+    // Absolutize against the page so both local and Pages hosting work.
+    const abs = (u) => { try { return new URL(u, location.href).href; } catch (e) { return u; } };
+    return this.loadFromBuffers(tokData, null, null, abs(prefillUrl), abs(decodeUrl), wasmPaths);
   }
 
   // Loads a tokenizer from a parsed object and the two ONNX graphs either from
@@ -39,10 +58,15 @@ export class ModelRunner {
         this.statusCb({ stage: "model", msg: msg.msg });
       } else if (msg.type === "loaded") {
         this.ready = true;
-        this.statusCb({ stage: "model", msg: "model ready (int8 KV-cache graphs, WASM EP in worker)" });
+        this.statusCb({ stage: "model", msg: "model ready (fp16 KV-cache graphs, WASM EP in worker)" });
         const r = this._loadResolve;
         this._loadResolve = null;
         if (r) r();
+      } else if (msg.type === "progress" || msg.type === "tokens") {
+        // forward generation events to the pending generate() handler. Before
+        // v0.3.1 these were silently dropped here — the worker finished the
+        // whole generation but the UI never received it ("generating…" forever).
+        for (const h of this._handlers) h(ev);
       } else if (msg.type === "error") {
         if (!this.ready) {
           this.statusCb({ stage: "model", msg: "error: " + msg.message });
@@ -94,7 +118,7 @@ export class ModelRunner {
       const handler = (ev) => {
         const msg = ev.data;
         if (msg.type === "progress" && onToken) {
-          onToken("", "", false, msg.tokens, msg.elapsed);
+          onToken("", "", false, msg.tokens, msg.elapsed, msg.ids || null);
         } else if (msg.type === "tokens") {
           this._handlers.delete(handler);
           const text = this.tok.decode(msg.tokens).replace(/<eos>|<pad>/g, "").trim();

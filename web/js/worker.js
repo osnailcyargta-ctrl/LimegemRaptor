@@ -6,7 +6,7 @@ importScripts('../vendor/ort.min.js');
 let prefillSession = null;
 let decodeSession = null;
 const L = 8, H = 8, DH = 56;
-const MAX_CTX = 320;
+const MAX_CTX = 512;   // match training max_seq (export_meta.json); 320 starved long programs
 
 function causalMask(T, P) {
   const total = P + T;
@@ -98,21 +98,26 @@ self.onmessage = async (ev) => {
       for (let step = 0; step < maxNew; step++) {
         if (next === 2) break; // <eos>
         generated.push(next);
-        // repetition-spiral guard: two consecutive identical 8-grams means the
-        // model has entered a death loop — cut there instead of distorting the
-        // distribution with heavy repetition penalties.
-        if (generated.length >= 16) {
+        // repetition-spiral guard: two consecutive identical 12-grams means the
+        // model has entered a death loop — cut there. (12-gram, not 8: legitimate
+        // LimeScript repeats ~8-token windows all the time — blocks of similar
+        // entities like sprite/size declarations — and the old 8-gram guard was
+        // chopping valid programs after their 2nd-3rd entity block.)
+        if (generated.length >= 24) {
           const n = generated.length;
           let loop = true;
-          for (let i = 0; i < 8; i++) {
-            if (generated[n - 16 + i] !== generated[n - 8 + i]) { loop = false; break; }
+          for (let i = 0; i < 12; i++) {
+            if (generated[n - 24 + i] !== generated[n - 12 + i]) { loop = false; break; }
           }
-          if (loop) { generated.length = n - 8; break; }
+          if (loop) { generated.length = n - 12; break; }
         }
-        if (generated.length % 4 === 0) {
-          postMessage({ type: 'progress', tokens: generated.length, elapsed: Date.now() - t0 });
+        // progress every 2 tokens, carrying the ids generated so far — the main
+        // thread decodes them incrementally to show the code in real time.
+        if (generated.length % 2 === 0) {
+          postMessage({ type: 'progress', tokens: generated.length, elapsed: Date.now() - t0, ids: generated.slice() });
         }
         const P = cache.dims[4];
+        if (P + 1 >= MAX_CTX) break; // hard training-context bound: pos_ids 0..MAX_CTX-1
         let r = await decodeSession.run({
           input_ids: new ort.Tensor('int64', BigInt64Array.from([BigInt(next)]), [1, 1]),
           pos_ids: new ort.Tensor('int64', BigInt64Array.from([BigInt(P)]), [1, 1]),

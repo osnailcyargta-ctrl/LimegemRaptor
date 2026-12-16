@@ -84,7 +84,7 @@ def export_and_quantize(model, wrap, dummy_inputs, names, out_path, extra_dyn=No
     dyn = {
         names[0]: {1: "t_new"},
         names[1]: {1: "t_pos"},
-        "present": {4: "p_len"},
+        "present": {4: "p_out"},   # distinct from cache input dim: sizes differ by 1
     }
     if extra_dyn:
         dyn.update(extra_dyn)

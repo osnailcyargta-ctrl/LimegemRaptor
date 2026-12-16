@@ -33,6 +33,7 @@ Create a 3D arena battle with elevation and health pickups."></textarea>
       <button id="generate-btn" disabled>Generate</button>
       <span id="gen-status" class="muted">loading model...</span>
     </div>
+    <div id="gen-progress"><div id="gen-progress-fill"></div></div>
     <h2>Model</h2>
     <div class="row model-actions">
       <input type="file" id="model-file" accept=".zip" hidden>
@@ -81,7 +82,7 @@ Create a 3D arena battle with elevation and health pickups."></textarea>
     <div id="versions" class="versions"></div>
     <h2>Architecture</h2>
     <div class="arch muted">
-      prompt → Transformer 20.8M (ONNX int8, in-browser) → LimeScript →
+      prompt → Transformer 20.8M (ONNX fp16, in-browser) → LimeScript →
       Rust lexer/parser → Rust interpreter → WASM engine host → canvas renderer.<br><br>
       Single repository: engine + language + model artifacts (<code>web/model/</code>)
       + full training pipeline (<code>model-train/</code>). Hosted on GitHub Pages.
@@ -89,6 +90,6 @@ Create a 3D arena battle with elevation and health pickups."></textarea>
   </section>
 </main>
 
-<script type="module" src="js/app.js?v=10"></script>
+<script type="module" src="js/app.js?v=11"></script>
 </body>
 </html>

@@ -13,14 +13,17 @@ const $ = (id) => document.getElementById(id);
 // is the fallback. No external model host is involved.
 const RAW = "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor/main/web/model";
 const PREFILL_URLS = [
-  "model/model_prefill_int8.onnx",
-  RAW + "/model_prefill_int8.onnx",
+  "model/model_prefill_fp16.onnx",
+  RAW + "/model_prefill_fp16.onnx",
 ];
 const DECODE_URLS = [
-  "model/model_decode_int8.onnx",
-  RAW + "/model_decode_int8.onnx",
+  "model/model_decode_fp16.onnx",
+  RAW + "/model_decode_fp16.onnx",
 ];
-const WASM_PATHS = "/LimegemRaptor/vendor/";
+// ORT wasm files live next to this module (web/js/../vendor). Derive the path
+// from import.meta.url so it works on GitHub Pages AND any other host — a
+// hardcoded "/LimegemRaptor/vendor/" breaks everywhere else.
+const WASM_PATHS = new URL("../vendor/", import.meta.url).href;
 const TOKENIZER_URLS = [
   "model/tokenizer.json",
   RAW + "/tokenizer.json",
@@ -83,7 +86,11 @@ async function init() {
     const wasm = await import("./pkg/limescript_wasm.js" + bust);
     await wasm.default(new URL("./pkg/limescript_wasm_bg.wasm" + bust, import.meta.url).href);
     engine = new wasm.LimeEngine(800, 600);
-    log("system", "LimeScript VM ready — " + wasm.version());
+    // version() is a STATIC method on LimeEngine — calling it on the module
+    // namespace (wasm.version) threw and killed the whole startup since v0.3.0.
+    let vmVersion = "unknown";
+    try { vmVersion = wasm.LimeEngine.version(); } catch (e) { /* non-fatal */ }
+    log("system", "LimeScript VM ready — " + vmVersion);
     $("engine-status").textContent = "VM: ready";
   } catch (e) {
     log("system", "WASM runtime failed to load: " + ((e && e.message) || e));
@@ -108,7 +115,7 @@ async function init() {
       log("model", "prefill graph: " + prefillUrl);
       log("model", "decode graph: " + decodeUrl);
       await ort_runner.load(prefillUrl, decodeUrl, tokUrl, WASM_PATHS);
-      $("model-status").textContent = "model: bundled (20.8M, int8)";
+      $("model-status").textContent = "model: bundled (20.8M, fp16)";
     }
     $("generate-btn").disabled = false;
     $("gen-status").textContent = "idle — describe your game and press Generate";
@@ -343,6 +350,21 @@ function tidyGenerated(code) {
     kept.push(lines[i]);
   }
   code = kept.join("\n");
+  // Drop trailing junk that pushes brace depth negative (surplus "}" after the
+  // program's true end — the mirror case of a truncated tail). Everything from
+  // the first offending "}" onward is cut; the depth was still 0 before it.
+  let d0 = 0, inStr0 = null, cutAt = -1;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (inStr0) {
+      if (c === "\\") { i++; continue; }
+      if (c === inStr0) inStr0 = null;
+    } else if (c === '"' || c === "'") inStr0 = c;
+    else if (c === "/" && code[i + 1] === "/") { const j = code.indexOf("\n", i); i = j === -1 ? code.length : j; }
+    else if (c === "{") d0++;
+    else if (c === "}") { d0--; if (d0 < 0) { cutAt = i; break; } }
+  }
+  if (cutAt >= 0) code = code.slice(0, cutAt).replace(/\s*$/, "") + "\n";
   let depth = 0, inStr = null;
   for (let i = 0; i < code.length; i++) {
     const c = code[i];
@@ -358,75 +380,134 @@ function tidyGenerated(code) {
   return code;
 }
 
+const MAX_NEW_TOKENS = 420;          // prompt (≤90 tok) + generation must fit training max_seq 512
+const STREAM_STALL_MS = 100000;      // no progress for this long → watchdog aborts
+const STREAM_TOTAL_MS = 600000;      // hard ceiling for one generation
+const MAX_ATTEMPTS = 2;              // initial generation + 1 repair, per spec
+
+let genWatchdog = null;
+let lastProgressAt = 0;
+
+function setGenProgress(ntok, elapsed) {
+  const fill = $("gen-progress-fill");
+  if (fill) fill.style.width = Math.min(100, Math.round((ntok / MAX_NEW_TOKENS) * 100)) + "%";
+  if (ntok > 0 && elapsed > 0) {
+    const tps = (ntok / (elapsed / 1000)).toFixed(1);
+    $("gen-status").textContent = `generating… ${ntok}/${MAX_NEW_TOKENS} tokens · ${tps} tok/s · ${(elapsed / 1000).toFixed(1)}s`;
+  }
+}
+
 async function generateFlow(prompt, attempt = 0, fixContext = null) {
   attempts = attempt;
   setStage(attempt === 0 ? "1/5 understanding prompt" : `fix attempt ${attempt}: analyzing error`);
   $("gen-status").textContent = "generating LimeScript...";
   $("ai-status").classList.add("busy");
+  $("generate-btn").classList.add("busy");
+  const codeEl = $("code-view");
+  codeEl.classList.add("streaming");
+  codeEl.textContent = "";
+  const fill = $("gen-progress-fill");
+  if (fill) fill.style.width = "0%";
 
-  let ids;
-  if (fixContext) {
-    ids = ort_runner.buildFixIds(fixContext.err, fixContext.code);
-    log("ai", "repairing program — error context: " + fixContext.err);
-  } else {
-    ids = ort_runner.buildPromptIds(prompt + (visionReport && attempt === 0 ? "" : ""));
-    log("ai", "encoding prompt (" + ids.length + " tokens)");
-  }
-  setStage("2/5 transformer inference");
-  let acc = "";
-  const t0 = performance.now();
-  const code = await ort_runner.generate(ids, {
-    maxNew: 230,
-    temperature: 0.4,
-    topK: 25,
-    onToken: (_p, full, done, ntok, elapsed) => {
-      if (!done && ntok) {
-        $("gen-status").textContent = `generating... ${ntok} tokens in ${elapsed}ms`;
-        return;
-      }
-      if (done) return;
-      acc = full;
-      $("gen-status").textContent = "generating... " + acc.split("\n").length + " lines";
-    },
-  });
-  log("ai", "generated " + code.split("\n").length + " lines of LimeScript in " +
-    Math.round(performance.now() - t0) + "ms");
-  code = tidyGenerated(code);
-  $("code-view").textContent = code;
-
-  setStage("3/5 LimeScript parsing (Rust)");
-  const loadRes = JSON.parse(engine.load_script(code));
-  if (!loadRes.ok || (loadRes.errors && loadRes.errors.length)) {
-    const errs = (loadRes.errors || []).map(e => `Parse error: ${e.message} (line ${e.line})`);
-    log("parse", errs.join(" | "));
-    if (attempt < 2) {
-      return generateFlow(prompt, attempt + 1, { err: errs[0], code });
+  try {
+    let ids;
+    if (fixContext) {
+      ids = ort_runner.buildFixIds(fixContext.err, fixContext.code);
+      log("ai", "repairing program — error context: " + fixContext.err);
+    } else {
+      ids = ort_runner.buildPromptIds(prompt);
+      log("ai", "encoding prompt (" + ids.length + " tokens)");
     }
-    setStage("failed after repair attempts");
+    setStage("2/5 transformer inference");
+    log("ai", "inference started — code streams in below as tokens arrive");
+
+    // watchdog: if the worker stops reporting progress (wedged session, OOM,
+    // silent exception) abort it instead of hanging for 30 minutes.
+    const streamStartAt = Date.now();
+    lastProgressAt = streamStartAt;
+    clearInterval(genWatchdog);
+    genWatchdog = setInterval(() => {
+      const stalledFor = Date.now() - lastProgressAt;
+      const totalFor = Date.now() - streamStartAt;
+      if (stalledFor > STREAM_STALL_MS) {
+        ort_runner.abort("no token progress for " + Math.round(stalledFor / 1000) + "s — worker wedged");
+      } else if (totalFor > STREAM_TOTAL_MS) {
+        ort_runner.abort("generation exceeded " + Math.round(STREAM_TOTAL_MS / 1000) + "s");
+      }
+    }, 4000);
+
+    const code = await ort_runner.generate(ids, {
+      maxNew: MAX_NEW_TOKENS,
+      temperature: 0,      // greedy argmax — matches training-time E2E decoding exactly
+      topK: 25,
+      onToken: (_p, full, done, ntok, elapsed, tokIds) => {
+        if (done) return; // final text arrives via resolve
+        lastProgressAt = Date.now();
+        setGenProgress(ntok, elapsed);
+        if (tokIds && tokIds.length) {
+          // live code streaming: decode what we have so far, every progress tick
+          const partial = ort_runner.tok.decode(tokIds).replace(/<eos>|<pad>/g, "");
+          codeEl.textContent = partial;
+          codeEl.scrollTop = codeEl.scrollHeight;
+        }
+      },
+    });
+    clearInterval(genWatchdog);
+    if (fill) fill.style.width = "100%";
+    codeEl.classList.remove("streaming");
+    log("ai", "generated " + code.split("\n").length + " lines of LimeScript in " +
+      Math.round(Date.now() - streamStartAt) + "ms");
+    const finalCode = tidyGenerated(code);
+    codeEl.textContent = finalCode;
+
+    setStage("3/5 LimeScript parsing (Rust)");
+    const loadRes = JSON.parse(engine.load_script(finalCode));
+    if (!loadRes.ok || (loadRes.errors && loadRes.errors.length)) {
+      const errs = (loadRes.errors || []).map(e => `Parse error: ${e.message} (line ${e.line})`);
+      log("parse", errs.join(" | "));
+      if (attempt < MAX_ATTEMPTS - 1) {
+        return generateFlow(prompt, attempt + 1, { err: errs[0], code: finalCode });
+      }
+      setStage("failed after repair attempts");
+      $("ai-status").classList.remove("busy");
+      $("generate-btn").classList.remove("busy");
+      $("gen-status").textContent = "parse failed after " + attempt + " repair attempts";
+      return;
+    }
+    const cfg = loadRes.config || {};
+    dims = { width: cfg.width || 800, height: cfg.height || 600, dimension: cfg.dimension || "2d" };
+    resizeCanvas();
+    log("parse", "parsed OK — game \"" + (cfg.title || "untitled") + "\" (" + dims.dimension + " " + dims.width + "x" + dims.height + ")");
+
+    setStage("4/5 executing in engine (WASM)");
+    engine.start();
+    running = true;
+    document.querySelector(".canvas-wrap").classList.add("running");
+    lastState = JSON.parse(engine.state());
+    $("restart-btn").disabled = false;
+    $("pause-btn").disabled = false;
+    $("export-btn").disabled = false;
+    $("screenshot-btn").disabled = false;
+
+    addVersion(prompt, finalCode, "running");
+    setStage("5/5 live — observing game");
     $("ai-status").classList.remove("busy");
-    $("gen-status").textContent = "parse failed after " + attempt + " repair attempts";
-    return;
+    $("generate-btn").classList.remove("busy");
+    $("gen-status").textContent = "game running — AI observes screenshots + runtime errors";
+    // background observer: if runtime errors accumulate, attempt an automatic repair
+    observeAndRepair(prompt);
+  } catch (e) {
+    clearInterval(genWatchdog);
+    codeEl.classList.remove("streaming");
+    const msg = (e && e.message) || String(e);
+    log("ai", "generation failed: " + msg);
+    setStage("generation failed");
+    $("ai-status").classList.remove("busy");
+    $("generate-btn").classList.remove("busy");
+    $("gen-status").textContent = "generation failed: " + msg;
+    $("gen-status").classList.add("bad");
+    setTimeout(() => $("gen-status").classList.remove("bad"), 8000);
   }
-  const cfg = loadRes.config || {};
-  dims = { width: cfg.width || 800, height: cfg.height || 600, dimension: cfg.dimension || "2d" };
-  resizeCanvas();
-  log("parse", "parsed OK — game \"" + (cfg.title || "untitled") + "\" (" + dims.dimension + " " + dims.width + "x" + dims.height + ")");
-
-  setStage("4/5 executing in engine (WASM)");
-  engine.start();
-  running = true;
-  lastState = JSON.parse(engine.state());
-  $("restart-btn").disabled = false;
-  $("pause-btn").disabled = false;
-  $("export-btn").disabled = false;
-  $("screenshot-btn").disabled = false;
-
-  addVersion(prompt, code, "running");
-  setStage("5/5 live — observing game");
-  $("ai-status").classList.remove("busy");
-  $("gen-status").textContent = "game running — AI observes screenshots + runtime errors";
-  // background observer: if runtime errors accumulate, attempt an automatic repair
-  observeAndRepair(prompt);
 }
 
 let repairTimer = null;
@@ -435,7 +516,7 @@ function observeAndRepair(prompt) {
   repairTimer = setTimeout(async () => {
     if (!running) return;
     const errs = (lastState && lastState.errors || []).filter(e => e.startsWith("runtime error"));
-    if (errs.length >= 3 && attempts < 2) {
+    if (errs.length >= 3 && attempts < MAX_ATTEMPTS - 1) {
       log("ai", "observed " + errs.length + " runtime errors — attempting autonomous repair");
       running = false;
       const currentCode = $("code-view").textContent;

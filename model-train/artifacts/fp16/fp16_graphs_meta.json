@@ -1,0 +1,22 @@
+{
+  "prefill": "/home/z/my-project/app-repo/model-train/artifacts/fp16/model_prefill_fp16.onnx",
+  "decode": "/home/z/my-project/app-repo/model-train/artifacts/fp16/model_decode_fp16.onnx",
+  "cache_layout": [
+    8,
+    2,
+    1,
+    8,
+    "p_out",
+    56
+  ],
+  "dtype": "fp16 weights, fp32 io",
+  "agreement_torch32_vs_onnx16": "44/44",
+  "config": {
+    "vocab_size": 2864,
+    "d_model": 448,
+    "n_layers": 8,
+    "n_heads": 8,
+    "d_ff": 1792,
+    "max_pos": 512
+  }
+}

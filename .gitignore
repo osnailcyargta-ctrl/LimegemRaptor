@@ -11,3 +11,4 @@ model-train/artifacts/model_fp32.onnx
 model-train/artifacts/model_fp32.onnx.data
 model-train/logs/
 model-train/logs_tok.log
+model-train/artifacts/fp16/model_*_fp32.onnx
