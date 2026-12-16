@@ -51,8 +51,12 @@ async function firstReachable(urls) {
     try {
       const r = await fetch(u, { headers: { Range: "bytes=0-16" } });
       if (r.ok) { try { r.body && r.body.cancel && r.body.cancel(); } catch (e) {} return u; }
-    } catch (e) { /* try next */ }
+      log("model", "unreachable (HTTP " + r.status + "): " + u);
+    } catch (e) {
+      log("model", "unreachable (" + ((e && e.message) || e) + "): " + u);
+    }
   }
+  log("model", "no reachable source — trying the first URL anyway");
   return urls[0];
 }
 
@@ -61,42 +65,60 @@ async function init() {
   log("system", "LimegemRaptor workspace starting...");
   initInput();
 
-  // wasm engine
-  log("system", "loading LimeScript WASM runtime (Rust)...");
-  const bust = "?v=" + Date.now();
-  const wasm = await import("./pkg/limescript_wasm.js" + bust);
-  await wasm.default(new URL("./pkg/limescript_wasm_bg.wasm" + bust, import.meta.url).href);
-  engine = new wasm.LimeEngine(800, 600);
-  log("system", "LimeScript VM ready — " + wasm.version());
-  $("engine-status").textContent = "VM: ready";
-
-  // model
+  // Build the model facade and wire EVERY control synchronously, before any
+  // await. If a network/WASM failure happens later it must never leave buttons
+  // without handlers (that is how the upload button once went dead).
   ort_runner = new ModelRunner((s) => {
     log("model", s.msg);
     $("model-status").textContent = s.msg;
   });
-  // model: prefer a user-uploaded zip persisted in IndexedDB, else bundled
   initModelControls();
-  const saved = await ModelZipStore.load().catch(() => null);
-  if (saved && saved.tokenizer && saved.prefill && saved.decode) {
-    log("model", "using uploaded model from browser storage: " + saved.name);
-    $("model-status").textContent = "loading uploaded model...";
-    await ort_runner.loadUploaded(saved.tokenizer, saved.prefill, saved.decode, WASM_PATHS, saved.name);
-    $("model-status").textContent = "model: uploaded (" + saved.name + ")";
-  } else {
-    $("model-status").textContent = "loading bundled model...";
-    const prefillUrl = await firstReachable(PREFILL_URLS);
-    const decodeUrl = await firstReachable(DECODE_URLS);
-    const tokUrl = await firstReachable(TOKENIZER_URLS);
-    log("model", "prefill graph: " + prefillUrl);
-    log("model", "decode graph: " + decodeUrl);
-    await ort_runner.load(prefillUrl, decodeUrl, tokUrl, WASM_PATHS);
-    $("model-status").textContent = "model: bundled (20.8M, int8)";
+  renderVersions();
+
+  // wasm engine — independent of the model, so a failure here must not stop
+  // model loading or the upload path.
+  try {
+    log("system", "loading LimeScript WASM runtime (Rust)...");
+    const bust = "?v=" + Date.now();
+    const wasm = await import("./pkg/limescript_wasm.js" + bust);
+    await wasm.default(new URL("./pkg/limescript_wasm_bg.wasm" + bust, import.meta.url).href);
+    engine = new wasm.LimeEngine(800, 600);
+    log("system", "LimeScript VM ready — " + wasm.version());
+    $("engine-status").textContent = "VM: ready";
+  } catch (e) {
+    log("system", "WASM runtime failed to load: " + ((e && e.message) || e));
+    $("engine-status").textContent = "VM: failed — reload the page";
+    setStage("runtime failed to load");
   }
 
-  $("generate-btn").disabled = false;
-  $("gen-status").textContent = "idle — describe your game and press Generate";
-  renderVersions();
+  // model: prefer a user-uploaded zip persisted in IndexedDB, else bundled.
+  // Failures here are contained: the upload path stays usable.
+  try {
+    const saved = await ModelZipStore.load().catch(() => null);
+    if (saved && saved.tokenizer && saved.prefill && saved.decode) {
+      log("model", "using uploaded model from browser storage: " + saved.name);
+      $("model-status").textContent = "loading uploaded model...";
+      await ort_runner.loadUploaded(saved.tokenizer, saved.prefill, saved.decode, WASM_PATHS, saved.name);
+      $("model-status").textContent = "model: uploaded (" + saved.name + ")";
+    } else {
+      $("model-status").textContent = "loading bundled model...";
+      const prefillUrl = await firstReachable(PREFILL_URLS);
+      const decodeUrl = await firstReachable(DECODE_URLS);
+      const tokUrl = await firstReachable(TOKENIZER_URLS);
+      log("model", "prefill graph: " + prefillUrl);
+      log("model", "decode graph: " + decodeUrl);
+      await ort_runner.load(prefillUrl, decodeUrl, tokUrl, WASM_PATHS);
+      $("model-status").textContent = "model: bundled (20.8M, int8)";
+    }
+    $("generate-btn").disabled = false;
+    $("gen-status").textContent = "idle — describe your game and press Generate";
+  } catch (e) {
+    log("model", "model load failed: " + ((e && e.message) || e));
+    $("model-status").textContent = "model: failed — upload a zip instead";
+    $("gen-status").textContent = "no model — use 'Upload model (.zip)' or reload";
+    setStage("model load failed — upload a model zip");
+  }
+
   requestAnimationFrame(frame);
 }
 
@@ -104,15 +126,21 @@ async function init() {
 
 function initModelControls() {
   const fileInput = $("model-file");
-  if (!fileInput) return;
-  $("upload-model-btn").addEventListener("click", () => fileInput.click());
+  if (!fileInput) { log("model", "upload control missing in DOM — upload button cannot be wired"); return; }
+  $("upload-model-btn").addEventListener("click", () => {
+    log("model", "opening file picker — choose your model .zip");
+    fileInput.click();
+  });
   fileInput.addEventListener("change", async () => {
-    const file = fileInput.files[0];
-    if (!file || !ort_runner) return;
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) { log("model", "file picker closed without a file"); return; }
+    if (!ort_runner) { log("model", "model runner not initialized — cannot load zip yet"); return; }
     $("model-status").textContent = "validating zip...";
     log("model", "uploading model zip: " + file.name + " (" + Math.round(file.size / 1048576) + " MB)");
     try {
       const rec = await ModelZipStore.fromFile(file);
+      log("model", "zip valid — vocab " + rec.tokenizer.vocab.length + ", graphs " +
+        Math.round(rec.prefill.byteLength / 1048576) + "+" + Math.round(rec.decode.byteLength / 1048576) + " MB");
       $("model-status").textContent = "creating sessions (uploaded model)...";
       await ort_runner.loadUploaded(rec.tokenizer, rec.prefill, rec.decode, WASM_PATHS, rec.name);
       await ModelZipStore.save(rec);
@@ -122,7 +150,7 @@ function initModelControls() {
       $("generate-btn").disabled = false;
     } catch (e) {
       const msg = e instanceof ModelZipError ? e.message : String((e && e.message) || e);
-      $("model-status").textContent = "upload failed";
+      $("model-status").textContent = "upload failed: " + msg;
       log("model", "upload rejected: " + msg);
     }
     fileInput.value = "";
@@ -494,7 +522,9 @@ function log(channel, msg) {
 window.addEventListener("DOMContentLoaded", () => {
   $("generate-btn").addEventListener("click", () => {
     const prompt = $("prompt").value.trim();
-    if (!prompt || !ort_runner || !ort_runner.ready) return;
+    if (!prompt) return;
+    if (!ort_runner || !ort_runner.ready) { log("model", "cannot generate: model not ready yet"); return; }
+    if (!engine) { log("system", "cannot generate: VM not ready — reload the page"); return; }
     screenshots = [];
     visionReport = "";
     $("activity").innerHTML = "";
@@ -528,5 +558,9 @@ window.addEventListener("DOMContentLoaded", () => {
       a3.click();
     }
   });
-  init();
+  init().catch((e) => {
+    // startup must never die silently — any remaining failure is surfaced here
+    log("system", "startup error: " + ((e && e.message) || e));
+    $("model-status").textContent = "startup failed — see AI activity";
+  });
 });
