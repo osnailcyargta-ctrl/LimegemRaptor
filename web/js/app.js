@@ -4,7 +4,7 @@
 
 import { ModelRunner } from "./ort-model.js";
 import { ModelZipStore, ModelZipError } from "./model-zip.js";
-import { Renderer } from "./renderer.js";
+import { Renderer } from "./renderer.js?v=4";
 import { playSfx, playTone } from "./sfx.js";
 
 const $ = (id) => document.getElementById(id);

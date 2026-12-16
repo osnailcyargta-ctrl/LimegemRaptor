@@ -27,8 +27,10 @@ export class Renderer {
     }
     const cfgW = dims.width, cfgH = dims.height;
     const zoom = state.camera.zoom || 1;
-    const cx = (state.camera.x ?? cfgW / 2) - cfgW / 2;
-    const cy = (state.camera.y ?? cfgH / 2) - cfgH / 2;
+    // engine camera defaults to (0,0) — treat 0 as "unset" so cameraless games
+    // render 1:1 instead of shifting +cfgW/2,+cfgH/2 off the canvas.
+    const cx = (state.camera.x || cfgW / 2) - cfgW / 2;
+    const cy = (state.camera.y || cfgH / 2) - cfgH / 2;
     const is3d = (dims.dimension === "3d");
     for (const e of state.entities) {
       let sx = (e.x - cx) * zoom;
