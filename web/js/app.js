@@ -136,9 +136,21 @@ function initModelControls() {
 
 // ---------------- input ----------------
 
+// True when a keyboard event originates from a text-entry control (prompt
+// textarea, model filename input, etc.). While the user is typing, game keys
+// (WASD, E, Q, B, I, U, F, Space, Enter, arrows) must NOT be captured or
+// preventDefault-ed — otherwise those characters never reach the field.
+function isTypingTarget(e) {
+  const t = e && e.target;
+  if (!t) return false;
+  const tag = (t.tagName || "").toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || t.isContentEditable === true;
+}
+
 function initInput() {
   const canvas = $("game-canvas");
   window.addEventListener("keydown", (e) => {
+    if (isTypingTarget(e)) return; // typing in the prompt: let every key through
     const name = KEYMAP[e.code];
     if (name && !inputState.keys.has(name)) inputState.pressed.add(name);
     if (name) { inputState.keys.add(name); e.preventDefault(); }
@@ -146,6 +158,7 @@ function initInput() {
     if (e.code === "ArrowDown") inputState.keys.add("q_down");
   });
   window.addEventListener("keyup", (e) => {
+    if (isTypingTarget(e)) return;
     const name = KEYMAP[e.code];
     if (name) inputState.keys.delete(name);
     if (e.code === "ArrowUp") inputState.keys.delete("q_up");
@@ -156,7 +169,13 @@ function initInput() {
     inputState.mouse.x = (e.clientX - r.left) / r.width * dims.width;
     inputState.mouse.y = (e.clientY - r.top) / r.height * dims.height;
   });
-  canvas.addEventListener("mousedown", () => { inputState.mouse.down = true; });
+  canvas.addEventListener("mousedown", () => {
+    // clicking the canvas hands keyboard control back to the game: drop focus
+    // from the prompt (or any other field) so WASD etc. no longer type into it
+    const active = document.activeElement;
+    if (active && active !== document.body && typeof active.blur === "function") active.blur();
+    inputState.mouse.down = true;
+  });
   window.addEventListener("mouseup", () => { inputState.mouse.down = false; });
 }
 
