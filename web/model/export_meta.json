@@ -2,6 +2,6 @@
   "step": 4200,
   "vocab_size": 2864,
   "params": 20827520,
-  "max_seq": 1120,
+  "max_seq": 1180,
   "quant": "fp16 weights, fp32 io"
 }
