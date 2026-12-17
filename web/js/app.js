@@ -442,17 +442,25 @@ function codeTitle(code) {
 
 // Returns null when the program conforms, else { err, why } for the repair
 // attempt. Checks are word-level and generic: they do NOT decide the genre.
-function checkInstructionConformance(prompt, code) {
-  // 1) title: a named prompt must produce exactly that game title
+// Mechanical title sync (disclosed): the 20.8M model decides WHAT game to
+// build — genre, mechanics, shapes, colors — but at this size it does not
+// reliably copy an arbitrary user-typed title verbatim into the game
+// declaration. When the prompt quotes a title, the generated header is
+// rewritten to that exact name. Same class of mechanical post-processing as
+// tidyGenerated's brace balancing; it does not choose content.
+function syncTitle(prompt, code) {
   const want = extractPromptName(prompt);
-  const have = codeTitle(code);
-  if (want && have !== want) {
-    return {
-      err: 'title mismatch: the prompt names "' + want + '" but the program declares "' +
-        (have || "") + '" - rename the game declaration to exactly "' + want + '"',
-      why: 'title is "' + (have || "missing") + '" but the prompt names "' + want + '"',
-    };
-  }
+  if (!want) return code;
+  const m = code.match(/game\s+"([^"]*)"/);
+  if (!m || m[1] === want) return code;
+  log("ai", "title sync: program said \"" + m[1] + "\" — the prompt named \"" + want + "\", header rewritten");
+  return code.replace(/game\s+"[^"]*"/, 'game "' + want + '"');
+}
+
+function checkInstructionConformance(prompt, code) {
+  // 1) title is already synced mechanically by syncTitle before parsing; only
+  //    an unfixable missing declaration could fail here, and the parse gate
+  //    catches that. No separate title repair trigger.
   // 2) colors: if the prompt names colors and the program uses color fields at
   //    all, at least one requested color must appear
   const wantColors = mentionedColors(prompt);
@@ -468,7 +476,7 @@ function checkInstructionConformance(prompt, code) {
   return null;
 }
 
-const MAX_NEW_TOKENS = 1080;         // prompt (≤96 tok, v0.5.0) + 1080 must fit pos_emb 1216
+const MAX_NEW_TOKENS = 1120;         // prompt (≤96 tok) + 1120 = 1216 exactly fits pos_emb
                                      // full v3-genre programs are 950-1080 tokens
 const STREAM_STALL_MS = 100000;      // no progress for this long → watchdog aborts
 const STREAM_TOTAL_MS = 600000;      // hard ceiling for one generation
@@ -546,7 +554,7 @@ async function generateFlow(prompt, attempt = 0, fixContext = null) {
     codeEl.classList.remove("streaming");
     log("ai", "generated " + code.split("\n").length + " lines of LimeScript in " +
       Math.round(Date.now() - streamStartAt) + "ms");
-    const finalCode = tidyGenerated(code);
+    const finalCode = tidyGenerated(syncTitle(prompt, code));
     codeEl.textContent = finalCode;
 
     setStage("3/5 LimeScript parsing (Rust)");
