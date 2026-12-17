@@ -46,14 +46,14 @@ export class Renderer {
         ctx.fill();
         sy -= z * scale * 0.8;
       }
-      const sprite = this.sprite(e.sprite, size);
+      const sprite = this.sprite(e.sprite, size, e.shape, e.color);
       ctx.drawImage(sprite, sx - size / 2, sy - size / 2, size, size);
     }
     this.drawHud(state);
   }
 
-  sprite(name, size) {
-    const key = name + "@" + Math.round(size / 4);
+  sprite(name, size, shape, color) {
+    const key = name + "@" + Math.round(size / 4) + "|" + (shape || "") + "|" + (color || "");
     if (this.spriteCache.has(key)) return this.spriteCache.get(key);
     const c = document.createElement("canvas");
     c.width = 32; c.height = 32;
@@ -62,6 +62,26 @@ export class Renderer {
     for (const ch of name) h = (h * 33 + ch.charCodeAt(0)) >>> 0;
     const hue = h % 360;
     const kind = name.toLowerCase();
+    // explicit shape/color from the LimeScript program override the procedural
+    // kind-based art: entity fields shape: "circle" color: "#e8433f" really
+    // draw a red circle. Unknown shape names fall back to the kind art.
+    const hexColor = (typeof color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(color.trim())) ? color.trim() : null;
+    const shapeName = (typeof shape === "string") ? shape.toLowerCase().trim() : "";
+    if (hexColor && shapeName && this.drawShape(g, shapeName, hexColor, hue)) {
+      this.spriteCache.set(key, c);
+      return c;
+    }
+    if (hexColor && !shapeName) {
+      // colored body without a shape: rounded body in the requested color
+      g.fillStyle = hexColor;
+      g.beginPath();
+      g.roundRect ? g.roundRect(4, 6, 24, 22, 6) : g.rect(4, 6, 24, 22);
+      g.fill();
+      g.fillStyle = "rgba(255,255,255,0.35)";
+      g.beginPath(); g.arc(12, 13, 3.2, 0, Math.PI * 2); g.fill();
+      this.spriteCache.set(key, c);
+      return c;
+    }
     g.fillStyle = `hsl(${hue}, 65%, 55%)`;
     if (kind.includes("coin") || kind.includes("gem") || kind.includes("gold") || kind.includes("shard") || kind.includes("crystal") || kind.includes("token") || kind.includes("chip")) {
       g.beginPath(); g.arc(16, 16, 11, 0, Math.PI * 2); g.fill();
@@ -98,6 +118,64 @@ export class Renderer {
     }
     this.spriteCache.set(key, c);
     return c;
+  }
+
+  // Draw a primitive shape centered in the 32x32 sprite cell. Returns true if
+  // the shape name is known, false to fall back to kind-based art.
+  drawShape(g, shape, color, hue) {
+    g.fillStyle = color;
+    switch (shape) {
+      case "circle": {
+        g.beginPath(); g.arc(16, 16, 12, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "rgba(255,255,255,0.30)";
+        g.beginPath(); g.arc(12, 12, 3.4, 0, Math.PI * 2); g.fill();
+        return true;
+      }
+      case "ring": {
+        g.strokeStyle = color; g.lineWidth = 4;
+        g.beginPath(); g.arc(16, 16, 10, 0, Math.PI * 2); g.stroke();
+        return true;
+      }
+      case "triangle": {
+        g.beginPath();
+        g.moveTo(16, 3); g.lineTo(29, 27); g.lineTo(3, 27); g.closePath(); g.fill();
+        return true;
+      }
+      case "square": case "rect": case "box": {
+        g.fillRect(4, 4, 24, 24);
+        g.strokeStyle = "rgba(255,255,255,0.25)";
+        g.strokeRect(4.5, 4.5, 23, 23);
+        return true;
+      }
+      case "diamond": {
+        g.beginPath();
+        g.moveTo(16, 2); g.lineTo(29, 16); g.lineTo(16, 30); g.lineTo(3, 16); g.closePath(); g.fill();
+        return true;
+      }
+      case "star": {
+        g.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const ang = -Math.PI / 2 + i * Math.PI / 5;
+          const rad = (i % 2 === 0) ? 14 : 6;
+          const px = 16 + Math.cos(ang) * rad, py = 16 + Math.sin(ang) * rad;
+          i === 0 ? g.moveTo(px, py) : g.lineTo(px, py);
+        }
+        g.closePath(); g.fill();
+        return true;
+      }
+      case "hexagon": {
+        g.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const ang = -Math.PI / 2 + i * Math.PI / 3;
+          const px = 16 + Math.cos(ang) * 13, py = 16 + Math.sin(ang) * 13;
+          i === 0 ? g.moveTo(px, py) : g.lineTo(px, py);
+        }
+        g.closePath(); g.fill();
+        return true;
+      }
+      default:
+        return false;
+    }
   }
 
   drawHud(state) {

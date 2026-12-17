@@ -4,7 +4,7 @@
 
 import { ModelRunner } from "./ort-model.js";
 import { ModelZipStore, ModelZipError } from "./model-zip.js";
-import { Renderer } from "./renderer.js?v=4";
+import { Renderer } from "./renderer.js?v=5";
 import { playSfx, playTone } from "./sfx.js";
 
 const $ = (id) => document.getElementById(id);
@@ -399,142 +399,72 @@ function tidyGenerated(code) {
   return code;
 }
 
-// Genre conformance: the 20.8M model sometimes builds the wrong game for the
-// prompt (a snake prompt yielding a tower program). These signature sets and
-// the fix errors mirror model-train/data2/retry_pairs.jsonl wording so the
-// repair attempt actually teaches the model the recovery it was trained on.
-// v0.5.0: the model is trained on 19 genres now, so conformance covers all of
-// them — a wrong-genre program gets one repair attempt inside the 2-attempt
-// budget. Signatures are entity kinds / identifiers each genre's corpus uses.
-const GENRE_CONFORMANCE = [
-  {
-    match: (p) => p.includes("snake"),
-    name: "a snake game",
-    signatures: ["Segment", "Snake", "snake"],
-    fixError: "runtime: wrong game — the prompt asked for a snake game but the program builds something else. Rebuild it as a snake game: a step-based snake on a 40px grid, food to eat, score HUD and game over on wall or self bite",
-  },
-  {
-    match: (p) => p.includes("minesweeper") || p.includes("mine"),
-    name: "a minesweeper game",
-    signatures: ["Cell", "mine", "Mine"],
-    fixError: "runtime: wrong game — the prompt asked for a minesweeper game but the program builds something else. Rebuild it as a minesweeper game: an 8x8 grid of clickable cells, 10 hidden mines, neighbor numbers, reveal counter and win detection",
-  },
-  {
-    match: (p) => p.includes("tower defense") || p.includes("tower") || p.includes("cannon"),
-    name: "a tower defense game",
-    signatures: ["Cannon", "Raider", "tower"],
-    fixError: "runtime: wrong game — the prompt asked for a tower defense game but the program builds something else. Rebuild it as a tower defense game: click to build cannons that auto-shoot raiders, bounty gold, lives and wave spawning",
-  },
-  {
-    match: (p) => p.includes("pong") || p.includes("paddle"),
-    name: "a pong game",
-    signatures: ["Paddle", "Ball"],
-    negSignatures: ["Brick"],
-    fixError: "runtime: wrong game — the prompt asked for a pong game but the program builds something else. Rebuild it as a pong game: player paddle on up/down keys, CPU paddle tracking the ball, bouncing ball, points per miss and a win score",
-  },
-  {
-    match: (p) => p.includes("breakout") || p.includes("brick"),
-    name: "a breakout game",
-    signatures: ["Brick", "Paddle", "ball"],
-    negSignatures: ["Bat"],
-    fixError: "runtime: wrong game — the prompt asked for a breakout game but the program builds something else. Rebuild it as a breakout game: paddle on axis keys, ball bouncing into a grid of bricks, score per brick, lives and a cleared-wall win message",
-  },
-  {
-    match: (p) => p.includes("flappy") || p.includes("bird"),
-    name: "a flappy game",
-    signatures: ["Bird", "Pipe"],
-    negSignatures: ["Bat", "Foe"],
-    fixError: "runtime: wrong game — the prompt asked for a flappy game but the program builds something else. Rebuild it as a flappy game: bird with gravity, space to flap, scrolling wall pipes with a gap, score per gap and crash ending",
-  },
-  {
-    match: (p) => p.includes("invader") || p.includes("shooter") || p.includes("space shooter"),
-    name: "a space invaders game",
-    signatures: ["Ship", "Laser", "Foe"],
-    negSignatures: ["Brick"],
-    fixError: "runtime: wrong game — the prompt asked for a space invaders game but the program builds something else. Rebuild it as a space invaders game: ship firing lasers upward, a marching foe formation, score per kill and hull points",
-  },
-  {
-    match: (p) => p.includes("catch") && (p.includes("fruit") || p.includes("falling") || p.includes("basket")),
-    name: "a catching game",
-    signatures: ["Basket", "Fruit", "Food"],
-    negSignatures: ["Laser", "Foe"],
-    fixError: "runtime: wrong game — the prompt asked for a catching game but the program builds something else. Rebuild it as a catching game: a player-controlled basket at the bottom, falling items to catch for points, bad items or misses costing lives",
-  },
-  {
-    match: (p) => p.includes("dodge") || p.includes("asteroid") || p.includes("meteor"),
-    name: "a dodging game",
-    signatures: ["Ship", "Rock"],
-    negSignatures: ["Laser", "Foe", "Brick"],
-    fixError: "runtime: wrong game — the prompt asked for a dodging game but the program builds something else. Rebuild it as a dodging game: free 2d ship movement, falling rocks with drift, hull points lost on contact and a survival timer",
-  },
-  {
-    match: (p) => p.includes("runner") || p.includes("jump") && p.includes("endless"),
-    name: "a runner game",
-    signatures: ["Hero", "Crate"],
-    negSignatures: ["Gate"],
-    fixError: "runtime: wrong game — the prompt asked for a runner game but the program builds something else. Rebuild it as a runner game: a hero on the ground, scrolling obstacles, jump on the space key with gravity, distance score and crash ending",
-  },
-  {
-    match: (p) => p.includes("maze"),
-    name: "a maze game",
-    signatures: ["Wall", "Gate", "Hero"],
-    negSignatures: ["Crate"],
-    fixError: "runtime: wrong game — the prompt asked for a maze game but the program builds something else. Rebuild it as a maze game: hero stepping one 40px cell per arrow press, blocking walls, coins to collect and an exit gate that wins",
-  },
-  {
-    match: (p) => p.includes("memory") || p.includes("pairs") || p.includes("matching"),
-    name: "a memory pairs game",
-    signatures: ["Card", "pid"],
-    negSignatures: ["Laser"],
-    fixError: "runtime: wrong game — the prompt asked for a memory game but the program builds something else. Rebuild it as a memory pairs game: a grid of face-down cards, click to flip two, matching pairs stay revealed, mismatched pairs flip back, win when all pairs are found",
-  },
-  {
-    match: (p) => p.includes("tic tac toe") || p.includes("tictactoe") || p.includes("xo") || p.includes("three in a row"),
-    name: "a tic tac toe game",
-    signatures: ["Cell", "marks"],
-    fixError: "runtime: wrong game — the prompt asked for a tic tac toe game but the program builds something else. Rebuild it as a tic tac toe game: a 3x3 clickable grid, X on click, CPU O on random empties, row column diagonal win checks and a draw case",
-  },
-  {
-    match: (p) => p.includes("whack") || p.includes("mole"),
-    name: "a whack-a-mole game",
-    signatures: ["Hole", "Mole"],
-    fixError: "runtime: wrong game — the prompt asked for a whack-a-mole game but the program builds something else. Rebuild it as a whack-a-mole game: a 3x3 hole board, moles popping up on a timer, mouse click whacks for points, escapes cost misses and a round timer",
-  },
-  {
-    match: (p) => p.includes("stack") || p.includes("tower") && p.includes("drop"),
-    name: "a stacking game",
-    signatures: ["Block", "Piece"],
-    fixError: "runtime: wrong game — the prompt asked for a stacking game but the program builds something else. Rebuild it as a stacking game: a block sweeping left and right, click or fire drops it on the tower, height counter, game over on a miss and a win height",
-  },
-  {
-    match: (p) => p.includes("balloon") || p.includes("bubble"),
-    name: "a balloon popping game",
-    signatures: ["Balloon"],
-    fixError: "runtime: wrong game — the prompt asked for a balloon game but the program builds something else. Rebuild it as a balloon popping game: balloons rising with sway, mouse click pops them, escapes cost lives and the score counts pops",
-  },
-  {
-    match: (p) => p.includes("reaction") || p.includes("reflex"),
-    name: "a reaction test game",
-    signatures: ["Pad", "armed"],
-    fixError: "runtime: wrong game — the prompt asked for a reaction test but the program builds something else. Rebuild it as a reaction test: a pad that lights up on a random timer, fire measures reaction seconds, best time HUD and misses for early presses",
-  },
-  {
-    match: (p) => p.includes("rhythm") || p.includes("beat") || p.includes("note"),
-    name: "a rhythm game",
-    signatures: ["Note", "lane"],
-    fixError: "runtime: wrong game — the prompt asked for a rhythm game but the program builds something else. Rebuild it as a rhythm game: notes falling in four lanes, arrow keys hit the matching lane near the line, score per hit, lives lost on misses",
-  },
-  {
-    match: (p) => p.includes("fish") || p.includes("feed"),
-    name: "a fish game",
-    signatures: ["Fish", "Crab", "Food"],
-    fixError: "runtime: wrong game — the prompt asked for a fish game but the program builds something else. Rebuild it as a fish game: arrow key swimming, snacks that grow the fish, a chasing crab that costs lives, and a snack counter HUD",
-  },
+// Instruction conformance (v0.6.0): NO genre routing. The model decides WHAT
+// to build; these checks only verify the program against what the user
+// literally wrote, so a wrong title or an ignored color request triggers one
+// repair attempt with the exact error strings the model was trained on
+// (model-train/data4/compos_repair_pairs.jsonl). Everything else — parse,
+// runtime, blank canvas — is checked generically elsewhere.
+const COLOR_WORDS = [
+  { words: ["red", "merah"], hex: "#e8433f" },
+  { words: ["blue", "biru"], hex: "#3f8ce8" },
+  { words: ["green", "hijau"], hex: "#37c25e" },
+  { words: ["yellow", "kuning"], hex: "#f2c53d" },
+  { words: ["purple", "ungu"], hex: "#9b5de5" },
+  { words: ["orange", "oranye"], hex: "#f28c3d" },
+  { words: ["pink", "merah muda"], hex: "#f26bb5" },
+  { words: ["cyan", "toska", "turquoise"], hex: "#3fd2e0" },
+  { words: ["white", "putih"], hex: "#eef2f8" },
 ];
 
-function detectGenre(prompt) {
-  const p = String(prompt).toLowerCase();
-  for (const g of GENRE_CONFORMANCE) if (g.match(p)) return g;
+function extractPromptName(prompt) {
+  // first quoted string of the prompt is the requested game title
+  const norm = String(prompt).replace(/[“”„«»]/g, '"').replace(/[‘’]/g, "'");
+  const m = norm.match(/"([^"]{3,64})"/);
+  return m ? m[1].trim() : null;
+}
+
+function mentionedColors(prompt) {
+  const p = (" " + String(prompt).toLowerCase() + " ");
+  const found = [];
+  for (const cw of COLOR_WORDS) {
+    if (cw.words.some(w => p.includes(" " + w + " ") || p.includes(" " + w + ",") || p.includes(" " + w + "."))) {
+      found.push(cw.hex);
+    }
+  }
+  return found;
+}
+
+function codeTitle(code) {
+  const m = String(code).match(/game\s+"([^"]*)"/);
+  return m ? m[1] : null;
+}
+
+// Returns null when the program conforms, else { err, why } for the repair
+// attempt. Checks are word-level and generic: they do NOT decide the genre.
+function checkInstructionConformance(prompt, code) {
+  // 1) title: a named prompt must produce exactly that game title
+  const want = extractPromptName(prompt);
+  const have = codeTitle(code);
+  if (want && have !== want) {
+    return {
+      err: 'title mismatch: the prompt names "' + want + '" but the program declares "' +
+        (have || "") + '" - rename the game declaration to exactly "' + want + '"',
+      why: 'title is "' + (have || "missing") + '" but the prompt names "' + want + '"',
+    };
+  }
+  // 2) colors: if the prompt names colors and the program uses color fields at
+  //    all, at least one requested color must appear
+  const wantColors = mentionedColors(prompt);
+  if (wantColors.length && /color\s*:/.test(String(code))) {
+    const hit = wantColors.some(hex => String(code).includes(hex));
+    if (!hit) {
+      return {
+        err: "prompt color mismatch: the described target color was not applied - set the entity color field to the color the prompt asks for",
+        why: "the prompt names a color the program never uses",
+      };
+    }
+  }
   return null;
 }
 
@@ -638,18 +568,13 @@ async function generateFlow(prompt, attempt = 0, fixContext = null) {
     resizeCanvas();
     log("parse", "parsed OK — game \"" + (cfg.title || "untitled") + "\" (" + dims.dimension + " " + dims.width + "x" + dims.height + ")");
 
-    const genre = detectGenre(prompt);
-    if (genre && attempt < MAX_ATTEMPTS - 1) {
-      const negHit = (genre.negSignatures || []).find(sig => finalCode.includes(sig));
-      const posHit = genre.signatures.some(sig => finalCode.includes(sig));
-      if (negHit || !posHit) {
-        const why = negHit
-          ? ('the program contains "' + negHit + '" which belongs to a different game')
-          : ('the program contains none of: ' + genre.signatures.join(", "));
-        log("ai", "genre check failed — the prompt asked for " + genre.name + " but " + why);
-        log("ai", "attempting rebuild as " + genre.name);
-        return generateFlow(prompt, attempt + 1, { err: genre.fixError, code: finalCode });
-      }
+    // generic instruction conformance: title + colors the user literally asked
+    // for. No genre lists — the model itself decides what to build.
+    const conf = checkInstructionConformance(prompt, finalCode);
+    if (conf && attempt < MAX_ATTEMPTS - 1) {
+      log("ai", "instruction check failed — " + conf.why);
+      log("ai", "attempting repair with the user's literal instruction");
+      return generateFlow(prompt, attempt + 1, { err: conf.err, code: finalCode });
     }
 
     setStage("4/5 executing in engine (WASM)");
