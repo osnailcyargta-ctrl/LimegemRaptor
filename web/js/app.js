@@ -49,10 +49,20 @@ const KEYMAP = {
   KeyQ2: "q_up",
 };
 
+// The 17-byte range probe below used to poison the HTTP cache: Pages serves
+// cache-control max-age=600, and a later full fetch could be answered by the
+// cached 206 partial body — the tokenizer parsed as 17 bytes ("Unterminated
+// string in JSON at position 17") and graphs failed the protobuf header check.
+// Probes are now no-store, and every real model fetch gets a unique query so
+// a freshly deployed model can never be shadowed by a stale cache entry.
+function bustUrl(u) {
+  return u + (u.includes("?") ? "&" : "?") + "t=" + Date.now();
+}
+
 async function firstReachable(urls) {
   for (const u of urls) {
     try {
-      const r = await fetch(u, { headers: { Range: "bytes=0-16" } });
+      const r = await fetch(u, { headers: { Range: "bytes=0-16" }, cache: "no-store" });
       if (r.ok) { try { r.body && r.body.cancel && r.body.cancel(); } catch (e) {} return u; }
       log("model", "unreachable (HTTP " + r.status + "): " + u);
     } catch (e) {
@@ -109,9 +119,9 @@ async function init() {
       $("model-status").textContent = "model: uploaded (" + saved.name + ")";
     } else {
       $("model-status").textContent = "loading bundled model...";
-      const prefillUrl = await firstReachable(PREFILL_URLS);
-      const decodeUrl = await firstReachable(DECODE_URLS);
-      const tokUrl = await firstReachable(TOKENIZER_URLS);
+      const prefillUrl = bustUrl(await firstReachable(PREFILL_URLS));
+      const decodeUrl = bustUrl(await firstReachable(DECODE_URLS));
+      const tokUrl = bustUrl(await firstReachable(TOKENIZER_URLS));
       log("model", "prefill graph: " + prefillUrl);
       log("model", "decode graph: " + decodeUrl);
       await ort_runner.load(prefillUrl, decodeUrl, tokUrl, WASM_PATHS);
