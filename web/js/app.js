@@ -429,54 +429,63 @@ const GENRE_CONFORMANCE = [
     match: (p) => p.includes("pong") || p.includes("paddle"),
     name: "a pong game",
     signatures: ["Paddle", "Ball"],
+    negSignatures: ["Brick"],
     fixError: "runtime: wrong game — the prompt asked for a pong game but the program builds something else. Rebuild it as a pong game: player paddle on up/down keys, CPU paddle tracking the ball, bouncing ball, points per miss and a win score",
   },
   {
     match: (p) => p.includes("breakout") || p.includes("brick"),
     name: "a breakout game",
     signatures: ["Brick", "Paddle", "ball"],
+    negSignatures: ["Bat"],
     fixError: "runtime: wrong game — the prompt asked for a breakout game but the program builds something else. Rebuild it as a breakout game: paddle on axis keys, ball bouncing into a grid of bricks, score per brick, lives and a cleared-wall win message",
   },
   {
     match: (p) => p.includes("flappy") || p.includes("bird"),
     name: "a flappy game",
     signatures: ["Bird", "Pipe"],
+    negSignatures: ["Bat", "Foe"],
     fixError: "runtime: wrong game — the prompt asked for a flappy game but the program builds something else. Rebuild it as a flappy game: bird with gravity, space to flap, scrolling wall pipes with a gap, score per gap and crash ending",
   },
   {
     match: (p) => p.includes("invader") || p.includes("shooter") || p.includes("space shooter"),
     name: "a space invaders game",
     signatures: ["Ship", "Laser", "Foe"],
+    negSignatures: ["Brick"],
     fixError: "runtime: wrong game — the prompt asked for a space invaders game but the program builds something else. Rebuild it as a space invaders game: ship firing lasers upward, a marching foe formation, score per kill and hull points",
   },
   {
     match: (p) => p.includes("catch") && (p.includes("fruit") || p.includes("falling") || p.includes("basket")),
     name: "a catching game",
     signatures: ["Basket", "Fruit", "Food"],
+    negSignatures: ["Laser", "Foe"],
     fixError: "runtime: wrong game — the prompt asked for a catching game but the program builds something else. Rebuild it as a catching game: a player-controlled basket at the bottom, falling items to catch for points, bad items or misses costing lives",
   },
   {
     match: (p) => p.includes("dodge") || p.includes("asteroid") || p.includes("meteor"),
     name: "a dodging game",
     signatures: ["Ship", "Rock"],
+    negSignatures: ["Laser", "Foe", "Brick"],
     fixError: "runtime: wrong game — the prompt asked for a dodging game but the program builds something else. Rebuild it as a dodging game: free 2d ship movement, falling rocks with drift, hull points lost on contact and a survival timer",
   },
   {
     match: (p) => p.includes("runner") || p.includes("jump") && p.includes("endless"),
     name: "a runner game",
     signatures: ["Hero", "Crate"],
+    negSignatures: ["Gate"],
     fixError: "runtime: wrong game — the prompt asked for a runner game but the program builds something else. Rebuild it as a runner game: a hero on the ground, scrolling obstacles, jump on the space key with gravity, distance score and crash ending",
   },
   {
     match: (p) => p.includes("maze"),
     name: "a maze game",
     signatures: ["Wall", "Gate", "Hero"],
+    negSignatures: ["Crate"],
     fixError: "runtime: wrong game — the prompt asked for a maze game but the program builds something else. Rebuild it as a maze game: hero stepping one 40px cell per arrow press, blocking walls, coins to collect and an exit gate that wins",
   },
   {
     match: (p) => p.includes("memory") || p.includes("pairs") || p.includes("matching"),
     name: "a memory pairs game",
     signatures: ["Card", "pid"],
+    negSignatures: ["Laser"],
     fixError: "runtime: wrong game — the prompt asked for a memory game but the program builds something else. Rebuild it as a memory pairs game: a grid of face-down cards, click to flip two, matching pairs stay revealed, mismatched pairs flip back, win when all pairs are found",
   },
   {
@@ -630,10 +639,17 @@ async function generateFlow(prompt, attempt = 0, fixContext = null) {
     log("parse", "parsed OK — game \"" + (cfg.title || "untitled") + "\" (" + dims.dimension + " " + dims.width + "x" + dims.height + ")");
 
     const genre = detectGenre(prompt);
-    if (genre && attempt < MAX_ATTEMPTS - 1 && !genre.signatures.some(sig => finalCode.includes(sig))) {
-      log("ai", "genre check failed — the prompt asked for " + genre.name + " but the program contains none of: " + genre.signatures.join(", "));
-      log("ai", "attempting rebuild as " + genre.name);
-      return generateFlow(prompt, attempt + 1, { err: genre.fixError, code: finalCode });
+    if (genre && attempt < MAX_ATTEMPTS - 1) {
+      const negHit = (genre.negSignatures || []).find(sig => finalCode.includes(sig));
+      const posHit = genre.signatures.some(sig => finalCode.includes(sig));
+      if (negHit || !posHit) {
+        const why = negHit
+          ? ('the program contains "' + negHit + '" which belongs to a different game')
+          : ('the program contains none of: ' + genre.signatures.join(", "));
+        log("ai", "genre check failed — the prompt asked for " + genre.name + " but " + why);
+        log("ai", "attempting rebuild as " + genre.name);
+        return generateFlow(prompt, attempt + 1, { err: genre.fixError, code: finalCode });
+      }
     }
 
     setStage("4/5 executing in engine (WASM)");
