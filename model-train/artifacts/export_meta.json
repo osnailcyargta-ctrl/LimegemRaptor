@@ -1,7 +1,8 @@
 {
-  "step": 4200,
+  "step": 4800,
   "vocab_size": 2864,
   "params": 20827520,
-  "max_seq": 512,
-  "quant": "int8 dynamic"
+  "max_seq": 1180,
+  "quant": "int8 dynamic",
+  "genres": 19
 }

@@ -17,15 +17,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # repo root (script is model-train/scripts/)
 
+# v0.5.0: lean browser zip — the two int8 inference graphs, tokenizer, config,
+# docs and metas. The fp16 safetensors ship in the separate training bundle.
 ENTRIES = [
     (ROOT / "web/model/config.json", "config.json"),
     (ROOT / "web/model/tokenizer.json", "tokenizer.json"),
     (ROOT / "web/model/model_prefill_int8.onnx", "model_prefill_int8.onnx"),
     (ROOT / "web/model/model_decode_int8.onnx", "model_decode_int8.onnx"),
     (ROOT / "web/model/README.md", "README-MODEL.md"),
-    (ROOT / "model-train/artifacts/model_int8.onnx", "model_int8.onnx"),
-    (ROOT / "model-train/artifacts/model_fp16.safetensors", "model_fp16.safetensors"),
-    (ROOT / "model-train/artifacts/train_log.jsonl", "meta/train_log.jsonl"),
+    (ROOT / "model-train/artifacts/train_log_ft.jsonl", "meta/train_log_ft.jsonl"),
     (ROOT / "model-train/artifacts/corpus_meta.json", "meta/corpus_meta.json"),
     (ROOT / "model-train/artifacts/export_meta.json", "meta/export_meta.json"),
     (ROOT / "model-train/artifacts/browser_graphs_meta.json", "meta/browser_graphs_meta.json"),

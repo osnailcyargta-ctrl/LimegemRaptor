@@ -1,6 +1,9 @@
 {
-  "prefill": "/home/z/my-project/repos/LimegemRaptor-Model/artifacts/model_prefill_int8.onnx",
-  "decode": "/home/z/my-project/repos/LimegemRaptor-Model/artifacts/model_decode_int8.onnx",
+  "graphs": {
+    "prefill": "model_prefill_int8.onnx",
+    "decode": "model_decode_int8.onnx"
+  },
+  "quant": "int8 dynamic (QInt8 weights, fp32 activations)",
   "cache_layout": [
     8,
     2,
@@ -9,6 +12,7 @@
     "p_len",
     56
   ],
-  "agreement": "25/25",
-  "step": 4200
+  "max_pos": 1216,
+  "greedy_agreement": 1.0,
+  "generated_with": "scripts/export_int8_v3.py"
 }

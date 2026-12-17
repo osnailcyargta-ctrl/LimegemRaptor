@@ -103,26 +103,27 @@ export class ModelRunner {
 
   buildPromptIds(prompt) {
     // exact training format: <bos> <prompt> prompt <eos> <code>.
-    // v0.4.0: total context is pos_emb 1152 and full games need up to ~1100
-    // tokens, so the user prompt is capped at 44 tokens — the genre signal
-    // lives in the first words, so truncation drops the tail.
+    // v0.5.0: prompts cap at 96 tokens — the v3 corpus prompts average 79
+    // tokens, so 96 keeps essentially every prompt intact, and 96 + 1080
+    // generated stays inside pos_emb 1216 with margin.
     let text = String(prompt);
     let ids = this.tok.encodeWithMarkers("<bos><prompt> " + text + "<eos><code>");
-    if (ids.length > 44) {
+    if (ids.length > 96) {
       const words = text.split(/\s+/);
       while (words.length > 3) {
         words.pop();
         text = words.join(" ");
         ids = this.tok.encodeWithMarkers("<bos><prompt> " + text + "<eos><code>");
-        if (ids.length <= 44) break;
+        if (ids.length <= 96) break;
       }
     }
     return ids;
   }
   buildFixIds(errText, code) {
-    // keep error + code inside pos_emb 1152; the model sees the program head
-    // (game config + entity defs + on start) where spawn bugs usually live.
-    if (code && code.length > 2000) code = code.slice(0, 2000) + "\n// ... (truncated)";
+    // v0.5.0 repair format: error + a SHORT program head (~550 chars in
+    // training). The old 2000-char head overflowed pos_emb 1216 once the
+    // 1120-token reply was added, so repairs came back truncated mid-program.
+    if (code && code.length > 600) code = code.slice(0, 600) + "\n// ... (truncated)";
     return this.tok.encodeWithMarkers("<bos><prompt> Fix this LimeScript program. It fails with error: " + errText + "\n\n" + code + "<eos><code>");
   }
 

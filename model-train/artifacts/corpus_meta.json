@@ -1,8 +1,8 @@
 {
   "vocab_size": 2864,
-  "train_tokens": 1919858,
-  "val_tokens": 39182,
-  "n_seqs": 2030,
+  "train_tokens": 1505539,
+  "val_tokens": 28048,
+  "n_seqs": 1629,
   "max_pos": 1216,
   "seq": 1180
 }

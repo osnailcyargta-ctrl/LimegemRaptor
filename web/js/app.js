@@ -13,12 +13,12 @@ const $ = (id) => document.getElementById(id);
 // is the fallback. No external model host is involved.
 const RAW = "https://raw.githubusercontent.com/osnailcyargta-ctrl/LimegemRaptor/main/web/model";
 const PREFILL_URLS = [
-  "model/model_prefill_fp16.onnx",
-  RAW + "/model_prefill_fp16.onnx",
+  "model/model_prefill_int8.onnx",
+  RAW + "/model_prefill_int8.onnx",
 ];
 const DECODE_URLS = [
-  "model/model_decode_fp16.onnx",
-  RAW + "/model_decode_fp16.onnx",
+  "model/model_decode_int8.onnx",
+  RAW + "/model_decode_int8.onnx",
 ];
 // ORT wasm files live next to this module (web/js/../vendor). Derive the path
 // from import.meta.url so it works on GitHub Pages AND any other host — a
@@ -115,7 +115,7 @@ async function init() {
       log("model", "prefill graph: " + prefillUrl);
       log("model", "decode graph: " + decodeUrl);
       await ort_runner.load(prefillUrl, decodeUrl, tokUrl, WASM_PATHS);
-      $("model-status").textContent = "model: bundled (20.8M, fp16)";
+      $("model-status").textContent = "model: bundled (20.8M, int8)";
     }
     $("generate-btn").disabled = false;
     $("gen-status").textContent = "idle — describe your game and press Generate";
@@ -393,6 +393,9 @@ function tidyGenerated(code) {
 // prompt (a snake prompt yielding a tower program). These signature sets and
 // the fix errors mirror model-train/data2/retry_pairs.jsonl wording so the
 // repair attempt actually teaches the model the recovery it was trained on.
+// v0.5.0: the model is trained on 19 genres now, so conformance covers all of
+// them — a wrong-genre program gets one repair attempt inside the 2-attempt
+// budget. Signatures are entity kinds / identifiers each genre's corpus uses.
 const GENRE_CONFORMANCE = [
   {
     match: (p) => p.includes("snake"),
@@ -412,6 +415,102 @@ const GENRE_CONFORMANCE = [
     signatures: ["Cannon", "Raider", "tower"],
     fixError: "runtime: wrong game — the prompt asked for a tower defense game but the program builds something else. Rebuild it as a tower defense game: click to build cannons that auto-shoot raiders, bounty gold, lives and wave spawning",
   },
+  {
+    match: (p) => p.includes("pong") || p.includes("paddle"),
+    name: "a pong game",
+    signatures: ["Paddle", "Ball"],
+    fixError: "runtime: wrong game — the prompt asked for a pong game but the program builds something else. Rebuild it as a pong game: player paddle on up/down keys, CPU paddle tracking the ball, bouncing ball, points per miss and a win score",
+  },
+  {
+    match: (p) => p.includes("breakout") || p.includes("brick"),
+    name: "a breakout game",
+    signatures: ["Brick", "Paddle", "ball"],
+    fixError: "runtime: wrong game — the prompt asked for a breakout game but the program builds something else. Rebuild it as a breakout game: paddle on axis keys, ball bouncing into a grid of bricks, score per brick, lives and a cleared-wall win message",
+  },
+  {
+    match: (p) => p.includes("flappy") || p.includes("bird"),
+    name: "a flappy game",
+    signatures: ["Bird", "Pipe"],
+    fixError: "runtime: wrong game — the prompt asked for a flappy game but the program builds something else. Rebuild it as a flappy game: bird with gravity, space to flap, scrolling wall pipes with a gap, score per gap and crash ending",
+  },
+  {
+    match: (p) => p.includes("invader") || p.includes("shooter") || p.includes("space shooter"),
+    name: "a space invaders game",
+    signatures: ["Ship", "Laser", "Foe"],
+    fixError: "runtime: wrong game — the prompt asked for a space invaders game but the program builds something else. Rebuild it as a space invaders game: ship firing lasers upward, a marching foe formation, score per kill and hull points",
+  },
+  {
+    match: (p) => p.includes("catch") && (p.includes("fruit") || p.includes("falling") || p.includes("basket")),
+    name: "a catching game",
+    signatures: ["Basket", "Fruit", "Food"],
+    fixError: "runtime: wrong game — the prompt asked for a catching game but the program builds something else. Rebuild it as a catching game: a player-controlled basket at the bottom, falling items to catch for points, bad items or misses costing lives",
+  },
+  {
+    match: (p) => p.includes("dodge") || p.includes("asteroid") || p.includes("meteor"),
+    name: "a dodging game",
+    signatures: ["Ship", "Rock"],
+    fixError: "runtime: wrong game — the prompt asked for a dodging game but the program builds something else. Rebuild it as a dodging game: free 2d ship movement, falling rocks with drift, hull points lost on contact and a survival timer",
+  },
+  {
+    match: (p) => p.includes("runner") || p.includes("jump") && p.includes("endless"),
+    name: "a runner game",
+    signatures: ["Hero", "Crate"],
+    fixError: "runtime: wrong game — the prompt asked for a runner game but the program builds something else. Rebuild it as a runner game: a hero on the ground, scrolling obstacles, jump on the space key with gravity, distance score and crash ending",
+  },
+  {
+    match: (p) => p.includes("maze"),
+    name: "a maze game",
+    signatures: ["Wall", "Gate", "Hero"],
+    fixError: "runtime: wrong game — the prompt asked for a maze game but the program builds something else. Rebuild it as a maze game: hero stepping one 40px cell per arrow press, blocking walls, coins to collect and an exit gate that wins",
+  },
+  {
+    match: (p) => p.includes("memory") || p.includes("pairs") || p.includes("matching"),
+    name: "a memory pairs game",
+    signatures: ["Card", "pid"],
+    fixError: "runtime: wrong game — the prompt asked for a memory game but the program builds something else. Rebuild it as a memory pairs game: a grid of face-down cards, click to flip two, matching pairs stay revealed, mismatched pairs flip back, win when all pairs are found",
+  },
+  {
+    match: (p) => p.includes("tic tac toe") || p.includes("tictactoe") || p.includes("xo") || p.includes("three in a row"),
+    name: "a tic tac toe game",
+    signatures: ["Cell", "marks"],
+    fixError: "runtime: wrong game — the prompt asked for a tic tac toe game but the program builds something else. Rebuild it as a tic tac toe game: a 3x3 clickable grid, X on click, CPU O on random empties, row column diagonal win checks and a draw case",
+  },
+  {
+    match: (p) => p.includes("whack") || p.includes("mole"),
+    name: "a whack-a-mole game",
+    signatures: ["Hole", "Mole"],
+    fixError: "runtime: wrong game — the prompt asked for a whack-a-mole game but the program builds something else. Rebuild it as a whack-a-mole game: a 3x3 hole board, moles popping up on a timer, mouse click whacks for points, escapes cost misses and a round timer",
+  },
+  {
+    match: (p) => p.includes("stack") || p.includes("tower") && p.includes("drop"),
+    name: "a stacking game",
+    signatures: ["Block", "Piece"],
+    fixError: "runtime: wrong game — the prompt asked for a stacking game but the program builds something else. Rebuild it as a stacking game: a block sweeping left and right, click or fire drops it on the tower, height counter, game over on a miss and a win height",
+  },
+  {
+    match: (p) => p.includes("balloon") || p.includes("bubble"),
+    name: "a balloon popping game",
+    signatures: ["Balloon"],
+    fixError: "runtime: wrong game — the prompt asked for a balloon game but the program builds something else. Rebuild it as a balloon popping game: balloons rising with sway, mouse click pops them, escapes cost lives and the score counts pops",
+  },
+  {
+    match: (p) => p.includes("reaction") || p.includes("reflex"),
+    name: "a reaction test game",
+    signatures: ["Pad", "armed"],
+    fixError: "runtime: wrong game — the prompt asked for a reaction test but the program builds something else. Rebuild it as a reaction test: a pad that lights up on a random timer, fire measures reaction seconds, best time HUD and misses for early presses",
+  },
+  {
+    match: (p) => p.includes("rhythm") || p.includes("beat") || p.includes("note"),
+    name: "a rhythm game",
+    signatures: ["Note", "lane"],
+    fixError: "runtime: wrong game — the prompt asked for a rhythm game but the program builds something else. Rebuild it as a rhythm game: notes falling in four lanes, arrow keys hit the matching lane near the line, score per hit, lives lost on misses",
+  },
+  {
+    match: (p) => p.includes("fish") || p.includes("feed"),
+    name: "a fish game",
+    signatures: ["Fish", "Crab", "Food"],
+    fixError: "runtime: wrong game — the prompt asked for a fish game but the program builds something else. Rebuild it as a fish game: arrow key swimming, snacks that grow the fish, a chasing crab that costs lives, and a snack counter HUD",
+  },
 ];
 
 function detectGenre(prompt) {
@@ -420,8 +519,8 @@ function detectGenre(prompt) {
   return null;
 }
 
-const MAX_NEW_TOKENS = 1120;         // prompt (≤44 tok) + generation must fit pos_emb 1216
-                                     // (v0.4.0 fine-tune: full-program seq 1120 training)
+const MAX_NEW_TOKENS = 1080;         // prompt (≤96 tok, v0.5.0) + 1080 must fit pos_emb 1216
+                                     // full v3-genre programs are 950-1080 tokens
 const STREAM_STALL_MS = 100000;      // no progress for this long → watchdog aborts
 const STREAM_TOTAL_MS = 600000;      // hard ceiling for one generation
 const MAX_ATTEMPTS = 2;              // initial generation + 1 repair, per spec
